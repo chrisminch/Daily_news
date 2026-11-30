@@ -1,0 +1,105 @@
+import hmac
+import os
+from contextlib import closing
+from pathlib import Path
+
+from flask import Flask, abort, redirect, render_template_string, request, send_from_directory
+
+from .cli import run_live
+from .models import Channel, LABELS, Story
+from .render import THEMES
+from .samples import sample
+from .state import connect, produce
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 24_000
+PAGE = """<!doctype html><html lang="ko"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily News Studio</title><style>
+body{font:16px system-ui;background:#101825;color:#eff5ff;margin:0 auto;padding:24px;max-width:1000px}
+a{color:#a5caff}nav{display:flex;gap:16px;flex-wrap:wrap}section,article{background:#1b283c;
+border-radius:12px;padding:20px;margin:14px 0}input,textarea,select,button{font:inherit;padding:8px}
+textarea{display:block;width:95%;margin:8px 0 14px}video{width:min(100%,300px);display:block}
+button{margin:6px}li{margin:8px}
+</style><h1>Daily News Studio</h1><nav>{% for key,label in labels.items() %}
+<a href="/?channel={{key}}">{{label}}</a>{% endfor %}</nav>
+<section><h2>{{labels[channel]}}</h2><form method="post">
+<input type="hidden" name="channel" value="{{channel}}">
+<label>제목<textarea name="title" required maxlength="140">{{story.title}}</textarea></label>
+<label>주요 정보<textarea name="detail" required maxlength="140">{{story.detail}}</textarea></label>
+<label>활용 및 조건<textarea name="action" required maxlength="140">{{story.action}}</textarea></label>
+<label>테마 <select name="theme">{% for key in themes %}<option {% if key == channel %}selected{% endif %}>{{key}}</option>{% endfor %}</select></label>
+<label>길이 <select name="duration"><option>10</option><option>15</option><option>30</option></select></label>
+<label>음원 <select name="music"><option value="original">자체 합성</option><option value="silent">무음</option></select></label>
+<button name="intent" value="sample">샘플 영상 생성</button><button name="intent" value="live">즉시 수집</button>
+</form></section><h2>실행 이력</h2>{% for row in rows %}
+<article>{{row.started}} · {{row.status}} · {{row.detail}}
+{% if row.status in ['ready','approved','rejected'] %}
+<p><a href="/bundle/{{row.id}}/thumbnail.png">카드 미리보기</a>
+<a href="/bundle/{{row.id}}/video.mp4?download=1">MP4 다운로드</a>
+<a href="/bundle/{{row.id}}/caption.txt">게시글 보기 및 복사</a></p>
+<video controls preload="none" src="/bundle/{{row.id}}/video.mp4"></video>
+<form method="post"><input type="hidden" name="channel" value="{{channel}}">
+<input type="hidden" name="id" value="{{row.id}}">
+<button name="intent" value="approved">승인</button><button name="intent" value="rejected">반려</button></form>
+{% endif %}</article>{% endfor %}<h2>API 비용 기록</h2><ul>{% for row in costs %}
+<li>{{row.logged_at}} · {{row.model}} · {{row.input_tokens}} / {{row.output_tokens}} 토큰
+· {{row.estimated_usd if row.estimated_usd is not none else '단가 미설정'}}</li>{% endfor %}</ul></html>"""
+
+
+@app.before_request
+def local_only():
+    if request.remote_addr not in ("127.0.0.1", "::1"):
+        abort(403)
+    if request.method == "POST":
+        origin = request.headers.get("Origin")
+        if origin and not hmac.compare_digest(origin, request.host_url.rstrip("/")):
+            abort(403)
+
+
+@app.route("/", methods=["GET", "POST"])
+def dashboard():
+    try:
+        channel = Channel(request.values.get("channel", "ai"))
+    except ValueError:
+        abort(400)
+    news, story = sample(channel)
+    with closing(connect()) as db:
+        if request.method == "POST":
+            intent = request.form.get("intent")
+            if intent == "live":
+                run_live(channel)
+            elif intent in ("approved", "rejected"):
+                with db:
+                    db.execute("UPDATE runs SET status=? WHERE id=? AND channel=? "
+                               "AND status IN ('ready','approved','rejected')",
+                               (intent, request.form.get("id"), channel))
+            elif intent == "sample":
+                try:
+                    update = {name: request.form[name] for name in ("title", "detail", "action")}
+                    edited = Story.model_validate(story.model_dump() | update)
+                    theme = request.form.get("theme")
+                    if theme not in THEMES:
+                        abort(400)
+                    produce(news, edited, int(request.form["duration"]), theme, request.form["music"])
+                except (ValueError, KeyError):
+                    abort(400)
+            else:
+                abort(400)
+            return redirect(f"/?channel={channel}", code=303)
+        rows = db.execute("SELECT * FROM runs WHERE channel=? ORDER BY started DESC LIMIT 20", (channel,)).fetchall()
+        costs = db.execute("SELECT * FROM usage ORDER BY id DESC LIMIT 10").fetchall()
+    return render_template_string(PAGE, channel=channel, labels=LABELS, story=story, themes=THEMES,
+                                  rows=rows, costs=costs)
+
+
+@app.get("/bundle/<key>/<filename>")
+def artifact(key, filename):
+    import re
+    if not re.fullmatch("[a-f0-9]{24}", key) or filename not in {
+        "video.mp4", "thumbnail.png", "caption.txt", "scene_01.png", "scene_02.png",
+        "scene_03.png", "subtitles.srt", "sources.json", "licenses.json", "report.md",
+    }:
+        abort(404)
+    return send_from_directory(Path(os.getenv("STUDIO_OUTPUT", "output")).resolve() / key,
+                               filename, as_attachment=request.args.get("download") == "1")

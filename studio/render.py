@@ -1,0 +1,135 @@
+import json
+import math
+import os
+import shutil
+import subprocess
+import wave
+from array import array
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+from .models import LABELS, News, Story
+
+THEMES = {
+    "ai": ("#09182d", "#7abaff", "#f0f6ff"),
+    "market": ("#171510", "#f5c66c", "#fff8e8"),
+    "running": ("#fff7ed", "#a33c09", "#2c1a12"),
+    "camping": ("#343b2a", "#eadcb3", "#fff9e8"),
+    "travel": ("#e4f5ff", "#075985", "#102c40"),
+}
+
+
+def font_path():
+    if path := os.getenv("STUDIO_FONT"):
+        return path
+    path = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+    if Path(path).is_file():
+        return path
+    raise RuntimeError("STUDIO_FONT에 상업적으로 사용할 수 있는 한글 폰트 경로를 지정하세요.")
+
+
+def text_block(draw, message, y, width, height, size, color):
+    for pixels in range(size, 29, -3):
+        font = ImageFont.truetype(font_path(), pixels)
+        rows = []
+        for paragraph in message.splitlines():
+            line = ""
+            for char in paragraph:
+                if line and font.getlength(line + char) > width:
+                    rows.append(line.rstrip())
+                    line = ""
+                line += char if line or not char.isspace() else ""
+            rows.append(line)
+        step = int(pixels * 1.36)
+        if len(rows) * step <= height:
+            for index, row in enumerate(rows):
+                draw.text((96, y + index * step), row, fill=color, font=font)
+            return
+    raise ValueError("카드 문구를 줄여 주세요.")
+
+
+def render_cards(news, story, destination, theme=None):
+    background, accent, foreground = THEMES[theme or news.channel]
+    for index, message in enumerate((story.title, story.detail, story.action), 1):
+        image = Image.new("RGB", (1080, 1920), background)
+        draw = ImageDraw.Draw(image)
+        draw.rounded_rectangle((96, 260, 244, 273), radius=6, fill=accent)
+        label = LABELS[news.channel] + (" · 샘플" if news.sample else "")
+        text_block(draw, label, 305, 800, 110, 44, accent)
+        text_block(draw, message, 510, 780, 665 if not news.chart or index != 2 else 515,
+                   100 if index == 1 else 76, foreground)
+        if news.chart and index == 2 and len(news.chart) > 1:
+            lo, hi = min(news.chart), max(news.chart)
+            points = [(100 + i * 760 / (len(news.chart) - 1),
+                       1300 - 210 * (v - lo) / (hi - lo or 1))
+                      for i, v in enumerate(news.chart)]
+            draw.line(points, fill=accent, width=8)
+        footer = "출처 · " + news.publisher if index == 3 else ("핵심 소식" if index == 1 else "주요 정보")
+        text_block(draw, footer, 1450, 780, 112, 38, accent)
+        image.save(destination / f"scene_{index:02}.png")
+
+
+def soundtrack(path, seconds, music):
+    rate = 24000
+    samples = array("h")
+    chords = ((130.81, 164.81, 196), (110, 130.81, 164.81), (87.31, 130.81, 174.61))
+    for i in range(rate * seconds):
+        t = i / rate
+        envelope = min(1, t * 2, (seconds - t) * 2)
+        chord = chords[int(t / 2) % len(chords)]
+        signal = sum(math.sin(2 * math.pi * f * t) for f in chord) if music == "original" else 0
+        samples.append(int(720 * envelope * signal))
+    import sys
+    if sys.byteorder == "big":
+        samples.byteswap()
+    with wave.open(str(path), "wb") as audio:
+        audio.setparams((1, 2, rate, 0, "NONE", "not compressed"))
+        audio.writeframes(samples.tobytes())
+
+
+def timestamp(seconds):
+    return f"00:00:{seconds:02},000"
+
+
+def build(news: News, story: Story, destination: Path, duration=10, theme=None, music="original"):
+    if duration not in (10, 15, 30) or music not in ("original", "silent"):
+        raise ValueError("지원하지 않는 길이 또는 음원입니다.")
+    bounds = {10: (0, 3, 7, 10), 15: (0, 5, 10, 15), 30: (0, 9, 21, 30)}[duration]
+    render_cards(news, story, destination, theme)
+    shutil.copyfile(destination / "scene_01.png", destination / "thumbnail.png")
+    lines = (story.title, story.detail, story.action)
+    (destination / "subtitles.srt").write_text(
+        "\n".join(f"{i+1}\n{timestamp(bounds[i])} --> {timestamp(bounds[i+1])}\n{line}\n"
+                  for i, line in enumerate(lines)), encoding="utf-8")
+    audio = destination / "background.wav"
+    soundtrack(audio, duration, music)
+    args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-filter_complex_threads", "1"]
+    filters = []
+    for i in range(3):
+        frames = (bounds[i+1] - bounds[i]) * 30
+        args += ["-i", str(destination / f"scene_{i+1:02}.png")]
+        motion = ("z='1.0+on*0.00017':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2'",
+                  "z=1.035:x='(iw-iw/zoom)*on/" + str(frames) + "':y='(ih-ih/zoom)/2'",
+                  "z=1:x=0:y=0")[i]
+        filters.append(f"[{i}:v]zoompan={motion}:d={frames}:s=1080x1920:fps=30,"
+                       f"format=yuv420p,setsar=1,fade=in:s=0:n=7,fade=out:s={frames-7}:n=7[v{i}]")
+    filters.append("[v0][v1][v2]concat=n=3:v=1:a=0[v]")
+    args += ["-i", str(audio), "-filter_complex", ";".join(filters), "-map", "[v]", "-map", "3:a",
+             "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "20",
+             "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(destination / "video.mp4")]
+    try:
+        subprocess.run(args, check=True, capture_output=True, text=True, timeout=240)
+    finally:
+        audio.unlink(missing_ok=True)
+    credit = "Pillow 자체 제작 카드 · " + ("프로그램 합성 음원" if music == "original" else "무음")
+    (destination / "caption.txt").write_text(
+        f"{story.title}\n\n{story.description}\n\n{' '.join(story.hashtags)}\n\n"
+        f"출처: {news.publisher} {news.url}\n크레딧: {credit}\n", encoding="utf-8")
+    (destination / "sources.json").write_text(
+        json.dumps([news.model_dump(mode="json")], ensure_ascii=False, indent=2), encoding="utf-8")
+    (destination / "licenses.json").write_text(
+        json.dumps({"visuals": "original", "audio": music, "external_media": []}, indent=2), encoding="utf-8")
+    (destination / "report.md").write_text(
+        f"# {story.title}\n\n- 채널: {LABELS[news.channel]}\n- 재생 시간: {duration}초\n"
+        f"- 샘플: {news.sample}\n- 출처: {news.url}\n", encoding="utf-8")
