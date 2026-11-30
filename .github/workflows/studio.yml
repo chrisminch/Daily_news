@@ -1,0 +1,118 @@
+name: Daily News Studio
+on:
+  push:
+    paths-ignore:
+      - README.md
+  schedule:
+    - cron: '0 22 * * *'
+    - cron: '30 22 * * *'
+    - cron: '0 23 * * *'
+    - cron: '0 0 * * *'
+    - cron: '0 8 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [sample, live]
+        default: sample
+      channel:
+        type: choice
+        options: [all, ai, market, running, camping, travel]
+        default: all
+permissions:
+  contents: read
+jobs:
+  samples:
+    if: github.event_name == 'push' || inputs.mode == 'sample'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+        env:
+          STUDIO_MEDIA_TEST: '1'
+          STUDIO_TEST_OUTPUT: output/samples
+      - uses: actions/upload-artifact@v4
+        with:
+          name: samples
+          path: output/samples/
+          if-no-files-found: error
+  live:
+    if: github.event_name == 'schedule' || inputs.mode == 'live'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: studio-live-state
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk
+      - run: pip install -r requirements.txt
+      - name: Restore SQLite state
+        run: |
+          mkdir -p state
+          if git ls-remote --exit-code --heads origin studio-state >/dev/null; then
+            git fetch origin studio-state
+            git show FETCH_HEAD:studio.sqlite3 > state/studio.sqlite3
+          else
+            rc=$?
+            test "$rc" = 2
+          fi
+      - name: Collect and build
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_INPUT_PER_MILLION: ${{ vars.OPENAI_INPUT_PER_MILLION }}
+          OPENAI_OUTPUT_PER_MILLION: ${{ vars.OPENAI_OUTPUT_PER_MILLION }}
+          CHANNEL: ${{ inputs.channel }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          case "$SCHEDULE" in
+            '0 22 * * *') CHANNEL=ai ;;
+            '30 22 * * *'|'0 8 * * *') CHANNEL=market ;;
+            '0 23 * * *') CHANNEL=running ;;
+            '0 0 * * *')
+              rc=0
+              python -m studio.cli live --channel camping || rc=1
+              python -m studio.cli live --channel travel || rc=1
+              exit "$rc" ;;
+          esac
+          python -m studio.cli live --channel "${CHANNEL:-all}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: daily-content-${{ github.run_id }}
+          path: output/
+          if-no-files-found: ignore
+      - name: Persist SQLite state
+        if: always()
+        run: |
+          test -s state/studio.sqlite3 || exit 0
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git config user.name 'github-actions[bot]'
+          if git ls-remote --exit-code --heads origin studio-state >/dev/null; then
+            git fetch origin studio-state
+            git worktree add --detach "$RUNNER_TEMP/studio-state" FETCH_HEAD
+          else
+            rc=$?
+            test "$rc" = 2
+            git worktree add --detach "$RUNNER_TEMP/studio-state" HEAD
+            git -C "$RUNNER_TEMP/studio-state" switch --orphan studio-state
+          fi
+          cp state/studio.sqlite3 "$RUNNER_TEMP/studio-state/studio.sqlite3"
+          cd "$RUNNER_TEMP/studio-state"
+          git add studio.sqlite3
+          if ! git diff --cached --quiet; then
+            git commit -m "Persist Daily News Studio state"
+            git push origin HEAD:refs/heads/studio-state
+          fi
+      - name: Report failure
+        if: failure()
+        run: echo "::error::Daily News Studio failed. See this run and SQLite history."
