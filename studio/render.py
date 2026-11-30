@@ -101,11 +101,16 @@ def timestamp(seconds):
     return f"00:00:{seconds:02},000"
 
 
-def build(news: News, story: Story, destination: Path, duration=10, theme=None, music="original"):
+_AUTO_COVER = object()
+
+
+def build(news: News, story: Story, destination: Path, duration=10, theme=None, music="original",
+          cover=_AUTO_COVER):
     if duration not in (10, 15, 30) or music not in ("original", "silent"):
         raise ValueError("지원하지 않는 길이 또는 음원입니다.")
     bounds = {10: (0, 3, 7, 10), 15: (0, 5, 10, 15), 30: (0, 9, 21, 30)}[duration]
-    cover = select_cover(news)
+    if cover is _AUTO_COVER:
+        cover = select_cover(news)
     render_cards(news, story, destination, theme, cover)
     shutil.copyfile(destination / "scene_01.png", destination / "thumbnail.png")
     lines = (story.title, story.detail, story.action)

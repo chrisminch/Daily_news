@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .covers import select_cover
 from .render import build
 
 
@@ -52,8 +53,11 @@ def produce(news, story, duration=10, theme=None, music="original"):
     base = Path(os.getenv("STUDIO_OUTPUT", "output")).resolve()
     base.mkdir(parents=True, exist_ok=True)
     identity = str(news.url)
+    cover = select_cover(news)
     if news.sample:
         identity += story.model_dump_json() + str((duration, theme, music))
+        if cover:
+            identity += cover.asset.model_dump_json()
     key = hashlib.sha256(identity.encode()).hexdigest()[:24]
     destination = base / key
     with closing(connect()) as db:
@@ -70,7 +74,7 @@ def produce(news, story, duration=10, theme=None, music="original"):
             with TemporaryDirectory(dir=base) as tmp:
                 stage = Path(tmp) / "bundle"
                 stage.mkdir()
-                build(news, story, stage, duration, theme, music)
+                build(news, story, stage, duration, theme, music, cover)
                 if destination.exists():
                     shutil.rmtree(destination)
                 stage.replace(destination)

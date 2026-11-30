@@ -1,10 +1,15 @@
+import hashlib
 import hmac
+from datetime import UTC, datetime
 import os
 from contextlib import closing
 from pathlib import Path
 
 from flask import Flask, abort, redirect, render_template_string, request, send_from_directory
 
+from PIL import Image
+
+from .covers import MAX_IMAGE_BYTES, CoverApproval, register_cover
 from .cli import run_live
 from .models import Channel, LABELS, Story
 from .render import THEMES
@@ -12,7 +17,7 @@ from .samples import sample
 from .state import connect, produce
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 24_000
+app.config["MAX_CONTENT_LENGTH"] = MAX_IMAGE_BYTES + 64_000
 PAGE = """<!doctype html><html lang="ko"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Daily News Studio</title><style>
@@ -32,7 +37,33 @@ button{margin:6px}li{margin:8px}
 <label>길이 <select name="duration"><option>10</option><option>15</option><option>30</option></select></label>
 <label>음원 <select name="music"><option value="original">자체 합성</option><option value="silent">무음</option></select></label>
 <button name="intent" value="sample">샘플 영상 생성</button><button name="intent" value="live">즉시 수집</button>
-</form></section><h2>실행 이력</h2>{% for row in rows %}
+</form></section>
+<section><details {% if cover_message %}open{% endif %}><summary>첫 장면 사진 등록</summary>
+{% if cover_message %}<p role="status">{{cover_message}}</p>{% endif %}
+<form action="/covers" method="post" enctype="multipart/form-data">
+<input type="hidden" name="channel" value="{{channel}}">
+<p><label>기사 URL <input type="url" required name="article_url" value="{{article_url}}"></label>
+<small>현재 샘플 주소입니다. 실제 기사에는 원본 기사 주소를 입력하세요.</small></p>
+<label>사진 유형 <select name="role"><option value="person">기사에 등장하는 인물</option>
+<option value="article">기사 대표 이미지</option></select></label>
+<p><label>사진 파일 <input name="photo" id="photo" type="file" required
+accept="image/jpeg,image/png,image/webp"></label></p>
+<img id="selected-photo" alt="선택한 사진 미리보기" hidden style="max-width:100%;max-height:260px">
+<p><label>사진 원본 URL <input type="url" required name="source_url"></label></p>
+<p><label>저작권자 <input required maxlength="160" name="rights_holder"></label></p>
+<p><label>라이선스 <select name="license">{% for name in licenses %}<option>{{name}}</option>{% endfor %}</select></label>
+<label>라이선스 근거 URL <input type="url" name="license_url" required></label></p>
+{% for key,label in checks.items() %}<p><label><input type="checkbox" name="{{key}}" required> {{label}}</label></p>{% endfor %}
+<button>사진 승인 및 등록</button></form></details></section>
+<script>
+const photo = document.getElementById("photo"), preview = document.getElementById("selected-photo");
+photo.addEventListener("change", () => {
+  if (preview.src) URL.revokeObjectURL(preview.src);
+  preview.hidden = !photo.files.length;
+  if (photo.files.length) preview.src = URL.createObjectURL(photo.files[0]);
+});
+</script>
+<h2>실행 이력</h2>{% for row in rows %}
 <article>{{row.started}} · {{row.status}} · {{row.detail}}
 {% if row.status in ['ready','approved','rejected'] %}
 <p><a href="/bundle/{{row.id}}/thumbnail.png">카드 미리보기</a>
@@ -90,7 +121,39 @@ def dashboard():
         rows = db.execute("SELECT * FROM runs WHERE channel=? ORDER BY started DESC LIMIT 20", (channel,)).fetchall()
         costs = db.execute("SELECT * FROM usage ORDER BY id DESC LIMIT 10").fetchall()
     return render_template_string(PAGE, channel=channel, labels=LABELS, story=story, themes=THEMES,
-                                  rows=rows, costs=costs)
+                                  rows=rows, costs=costs, article_url=str(news.url), checks=CHECKS,
+                                  licenses=("official-permission", "CC BY", "CC0", "Public Domain"),
+                                  cover_message="사진을 등록했습니다." if request.args.get("saved") else "")
+
+
+CHECKS = {
+    "relevant": "기사와 사진의 관련성을 확인했습니다.",
+    "commercial_use": "상업적 게시 권한을 확인했습니다.",
+    "edits_allowed": "편집 권한을 확인했습니다.",
+    "additional_rights_cleared": "초상권 및 추가 권리를 확인했습니다.",
+}
+
+
+@app.post("/covers")
+def save_cover():
+    form = request.form
+    if any(form.get(key) != "on" for key in CHECKS):
+        abort(400, "기사 관련성과 사진 사용 권리를 모두 확인해 주세요.")
+    try:
+        channel = Channel(form["channel"])
+        data = request.files["photo"].stream.read(MAX_IMAGE_BYTES + 1)
+        if len(data) > MAX_IMAGE_BYTES:
+            abort(413)
+        entry = CoverApproval(article_url=form["article_url"], role=form["role"],
+                           asset=dict(source_url=form["source_url"], rights_holder=form["rights_holder"],
+                                      license_url=form["license_url"], license=form["license"],
+                                      kind="image", checked_at=datetime.now(UTC), commercial_use=True,
+                                      edits_allowed=True, additional_rights_cleared=True,
+                                      sha256=hashlib.sha256(data).hexdigest()))
+        register_cover(entry, data)
+    except (ValueError, KeyError, OSError, Image.DecompressionBombError):
+        abort(400, "기사 주소, 사진 형식 및 라이선스 정보를 확인해 주세요.")
+    return redirect(f"/?channel={channel}&saved=1", code=303)
 
 
 @app.get("/bundle/<key>/<filename>")
