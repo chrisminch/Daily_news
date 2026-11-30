@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from .covers import select_cover
 from .music import approved_track
-from .render import build
+from .render import DEFAULT_DURATION, build
 
 
 def connect():
@@ -49,7 +49,7 @@ def public_text(story):
             raise ValueError("게시 문구에 환경 변수 값이 포함되어 있습니다.")
 
 
-def produce(news, story, duration=10, theme=None, music="original"):
+def produce(news, story, duration=DEFAULT_DURATION, theme=None, music="original"):
     public_text(story)
     base = Path(os.getenv("STUDIO_OUTPUT", "output")).resolve()
     base.mkdir(parents=True, exist_ok=True)

@@ -62,7 +62,7 @@ def test_mp4(channel, tmp_path):
     video, audio = metadata["streams"]
     assert (video["width"], video["height"], video["r_frame_rate"]) == (1080, 1920, "30/1")
     assert (video["codec_name"], audio["codec_name"]) == ("h264", "aac")
-    assert float(metadata["format"]["duration"]) == pytest.approx(10, abs=0.05)
+    assert float(metadata["format"]["duration"]) == pytest.approx(25, abs=0.05)
     assert {file.name for file in tmp_path.iterdir()} == {
         "video.mp4", "thumbnail.png", "scene_01.png", "scene_02.png", "scene_03.png",
         "caption.txt", "subtitles.srt", "sources.json", "licenses.json", "report.md",

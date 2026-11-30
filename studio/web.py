@@ -12,7 +12,7 @@ from PIL import Image
 from .covers import MAX_IMAGE_BYTES, CoverApproval, register_cover
 from .cli import run_live
 from .models import Channel, LABELS, Story
-from .render import THEMES
+from .render import DEFAULT_DURATION, SCENE_BOUNDS, THEMES
 from .samples import sample
 from .state import connect, produce
 
@@ -34,7 +34,7 @@ button{margin:6px}li{margin:8px}
 <label>주요 정보<textarea name="detail" required maxlength="140">{{story.detail}}</textarea></label>
 <label>활용 및 조건<textarea name="action" required maxlength="140">{{story.action}}</textarea></label>
 <label>테마 <select name="theme">{% for key in themes %}<option {% if key == channel %}selected{% endif %}>{{key}}</option>{% endfor %}</select></label>
-<label>길이 <select name="duration"><option>10</option><option>15</option><option>30</option></select></label>
+<label>길이 <select name="duration">{% for seconds in durations %}<option value="{{seconds}}" {% if seconds == default_duration %}selected{% endif %}>{{seconds}}초</option>{% endfor %}</select></label>
 <label>음원 <select name="music"><option value="original">채널별 BGM</option><option value="silent">무음</option></select></label>
 <button name="intent" value="sample">샘플 영상 생성</button><button name="intent" value="live">즉시 수집</button>
 </form></section>
@@ -99,7 +99,10 @@ def dashboard():
         if request.method == "POST":
             intent = request.form.get("intent")
             if intent == "live":
-                run_live(channel)
+                duration = request.form.get("duration", DEFAULT_DURATION, type=int)
+                if duration not in SCENE_BOUNDS:
+                    abort(400)
+                run_live(channel, duration)
             elif intent in ("approved", "rejected"):
                 with db:
                     db.execute("UPDATE runs SET status=? WHERE id=? AND channel=? "
@@ -120,7 +123,8 @@ def dashboard():
             return redirect(f"/?channel={channel}", code=303)
         rows = db.execute("SELECT * FROM runs WHERE channel=? ORDER BY started DESC LIMIT 20", (channel,)).fetchall()
         costs = db.execute("SELECT * FROM usage ORDER BY id DESC LIMIT 10").fetchall()
-    return render_template_string(PAGE, channel=channel, labels=LABELS, story=story, themes=THEMES,
+    return render_template_string(PAGE, channel=channel, durations=SCENE_BOUNDS, default_duration=DEFAULT_DURATION,
+                                  labels=LABELS, story=story, themes=THEMES,
                                   rows=rows, costs=costs, article_url=str(news.url), checks=CHECKS,
                                   licenses=("official-permission", "CC BY", "CC0", "Public Domain"),
                                   cover_message="사진을 등록했습니다." if request.args.get("saved") else "")

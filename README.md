@@ -15,7 +15,7 @@ python -m pytest -q
 
 브라우저에서 http://127.0.0.1:3000 을 열어 채널 선택, 샘플 자막 편집, 재생, 승인 및 다운로드를 할 수 있습니다. 게시할 때는 MP4와 caption.txt를 사용하세요. 샘플 영상은 기능 검증용 문구와 예시 수치를 표시합니다. 로컬 서버는 루프백 주소에 바인딩합니다.
 
-`STUDIO_MEDIA_TEST=1`을 환경 변수로 설정해 pytest를 실행하면 5개 채널을 실제 FFmpeg로 인코딩하고 ffprobe로 검사합니다. `STUDIO_TEST_OUTPUT=output/samples`를 추가로 설정하면 영상과 관련 파일이 지정된 경로에 남습니다. CLI의 `--duration`은 10, 15, 30초를 지원합니다.
+`STUDIO_MEDIA_TEST=1`을 환경 변수로 설정해 pytest를 실행하면 5개 채널을 실제 FFmpeg로 인코딩하고 ffprobe로 검사합니다. `STUDIO_TEST_OUTPUT=output/samples`를 추가로 설정하면 영상과 관련 파일이 지정된 경로에 남습니다. CLI의 `--duration`은 기본 25초이며 10, 15, 30초도 선택할 수 있습니다. 25초 영상의 세 장면은 각각 7초, 10초, 8초입니다.
 
 ## 구성과 연결 범위
 

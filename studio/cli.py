@@ -7,11 +7,12 @@ from dotenv import load_dotenv
 from .collect import collect
 from .llm import OpenAIProvider
 from .models import Channel
+from .render import DEFAULT_DURATION, SCENE_BOUNDS
 from .samples import sample
 from .state import connect, produce
 
 
-def run_live(channel, duration=10):
+def run_live(channel, duration=DEFAULT_DURATION):
     from uuid import uuid4
     run_id = uuid4().hex
     with closing(connect()) as db:
@@ -44,7 +45,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=("sample", "live", "serve"))
     parser.add_argument("--channel", choices=["all", *Channel], default="all")
-    parser.add_argument("--duration", type=int, choices=(10, 15, 30), default=10)
+    parser.add_argument("--duration", type=int, choices=tuple(SCENE_BOUNDS), default=DEFAULT_DURATION)
     args = parser.parse_args()
     if args.mode == "serve":
         from .web import app
