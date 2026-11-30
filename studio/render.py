@@ -7,8 +7,9 @@ import wave
 from array import array
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
+from .covers import select_cover
 from .models import LABELS, News, Story
 
 THEMES = {
@@ -49,7 +50,7 @@ def text_block(draw, message, y, width, height, size, color):
     raise ValueError("카드 문구를 줄여 주세요.")
 
 
-def render_cards(news, story, destination, theme=None):
+def render_cards(news, story, destination, theme=None, cover=None):
     background, accent, foreground = THEMES[theme or news.channel]
     for index, message in enumerate((story.title, story.detail, story.action), 1):
         image = Image.new("RGB", (1080, 1920), background)
@@ -57,8 +58,16 @@ def render_cards(news, story, destination, theme=None):
         draw.rounded_rectangle((96, 260, 244, 273), radius=6, fill=accent)
         label = LABELS[news.channel] + (" · 샘플" if news.sample else "")
         text_block(draw, label, 305, 800, 110, 44, accent)
-        text_block(draw, message, 510, 780, 665 if not news.chart or index != 2 else 515,
-                   100 if index == 1 else 76, foreground)
+        if index == 1 and cover:
+            photo = ImageOps.contain(cover.image, (780, 660), Image.Resampling.LANCZOS)
+            x = 96 + (780 - photo.width) // 2
+            y = 435 + (660 - photo.height) // 2
+            draw.rounded_rectangle((96, 435, 876, 1095), radius=18, fill=foreground)
+            image.paste(photo, (x, y), photo)
+            text_block(draw, message, 1140, 780, 285, 76, foreground)
+        else:
+            text_block(draw, message, 510, 780, 665 if not news.chart or index != 2 else 515,
+                       100 if index == 1 else 76, foreground)
         if news.chart and index == 2 and len(news.chart) > 1:
             lo, hi = min(news.chart), max(news.chart)
             points = [(100 + i * 760 / (len(news.chart) - 1),
@@ -96,7 +105,8 @@ def build(news: News, story: Story, destination: Path, duration=10, theme=None, 
     if duration not in (10, 15, 30) or music not in ("original", "silent"):
         raise ValueError("지원하지 않는 길이 또는 음원입니다.")
     bounds = {10: (0, 3, 7, 10), 15: (0, 5, 10, 15), 30: (0, 9, 21, 30)}[duration]
-    render_cards(news, story, destination, theme)
+    cover = select_cover(news)
+    render_cards(news, story, destination, theme, cover)
     shutil.copyfile(destination / "scene_01.png", destination / "thumbnail.png")
     lines = (story.title, story.detail, story.action)
     (destination / "subtitles.srt").write_text(
@@ -123,13 +133,19 @@ def build(news: News, story: Story, destination: Path, duration=10, theme=None, 
     finally:
         audio.unlink(missing_ok=True)
     credit = "Pillow 자체 제작 카드 · " + ("프로그램 합성 음원" if music == "original" else "무음")
+    if cover:
+        asset = cover.asset
+        credit += (f"\n사진: {asset.rights_holder} · {asset.source_url} "
+                   f"({asset.license} · {asset.license_url}, 크기 조정 및 카드에 배치)")
     (destination / "caption.txt").write_text(
         f"{story.title}\n\n{story.description}\n\n{' '.join(story.hashtags)}\n\n"
         f"출처: {news.publisher} {news.url}\n크레딧: {credit}\n", encoding="utf-8")
     (destination / "sources.json").write_text(
         json.dumps([news.model_dump(mode="json")], ensure_ascii=False, indent=2), encoding="utf-8")
     (destination / "licenses.json").write_text(
-        json.dumps({"visuals": "original", "audio": music, "external_media": []}, indent=2), encoding="utf-8")
+        json.dumps({"visuals": "cover_photo" if cover else "original", "audio": music,
+                    "external_media": [cover.asset.model_dump(mode="json")] if cover else []},
+                   ensure_ascii=False, indent=2), encoding="utf-8")
     (destination / "report.md").write_text(
         f"# {story.title}\n\n- 채널: {LABELS[news.channel]}\n- 재생 시간: {duration}초\n"
         f"- 샘플: {news.sample}\n- 출처: {news.url}\n", encoding="utf-8")

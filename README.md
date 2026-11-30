@@ -23,3 +23,18 @@ python -m pytest -q
 - `studio.llm`은 OpenAI Structured Outputs 및 Pydantic 검증을 사용합니다. `OPENAI_API_KEY`를 로컬 .env 또는 GitHub Secrets에 등록하세요. 모델별 단가를 직접 설정하면 추정 비용을 기록합니다.
 - `studio.licenses`는 사람이 확인한 미디어 권리 기록을 검증합니다. 외부 미디어 다운로드와 영상 합성은 아직 연결되지 않았으며 현재 카드와 음원은 프로그램에서 생성합니다.
 - `studio.state`는 SQLite에 실행, 사용량, 승인 및 중복 기록을 저장합니다. 현재 제작물에는 게시글, 출처 및 라이선스 JSON, PNG 카드와 썸네일, SRT, 보고서, MP4가 포함됩니다.
+
+## 첫 장면과 썸네일 사진
+
+`STUDIO_COVERS`에 편집자가 검토한 JSON 목록 경로를 지정합니다. 항목에는 기사 URL인
+`article_url`, 사진 유형인 `role` (`person` 또는 `article`), 같은 폴더에 둔 이미지
+파일명인 `file`, `studio.models.MediaAsset` 형식의 `asset`이 들어갑니다.
+
+- 기사 URL이 정확히 일치하는 사진만 선택합니다. 해당 기사에 실제로 등장하는 인물 사진을
+  `person`으로 등록하면 기사 대표 사진보다 먼저 검토합니다. 인물이 기사와 관련되는지는
+  편집자가 확인합니다.
+- 파일은 JPEG, PNG, WebP 정지 이미지로 준비합니다. `asset.sha256`에 확인한 파일의 SHA-256을
+  넣고, `source_url`, `rights_holder`, `license`, `license_url`, `checked_at`과 상업적 이용,
+  편집 및 초상권 등 추가 권리 확인 결과를 기록합니다. 검토한 파일과 기록은 로컬에 보관합니다.
+- 사진은 첫 장면과 썸네일에 비율을 유지해 배치합니다. 크레딧은 `caption.txt`와
+  `licenses.json`에 기록됩니다. 적합한 사진이 없으면 텍스트 카드를 생성합니다.
