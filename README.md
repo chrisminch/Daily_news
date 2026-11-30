@@ -45,3 +45,28 @@ python -m pytest -q
 바뀌면 새 묶음으로 생성됩니다. 이미 제작한 실제 기사는 중복 생성 방지 기록을 유지합니다.
 등록한 파일은 실행 DB 옆의 별도 로컬 SQLite 파일에 저장됩니다. GitHub Actions에서
 로컬 사진을 사용하려면 러너에 해당 사진 자료를 별도로 제공해야 합니다.
+
+## 채널별 BGM
+
+기본 음원은 프로그램이 직접 연주합니다. 경제는 느린 건반 아르페지오와 오르간 화음을,
+러닝·캠핑·여행은 채널별 템포의 짧은 코드와 셰이커 리듬을 사용합니다. 관리 화면에서
+무음도 선택할 수 있습니다.
+
+음악 플러그인에서 만든 곡은 상업 게시 및 영상 동기화가 허용된 파일을 PCM WAV로
+내보내고 선택적으로 가져올 수 있습니다. `STUDIO_MUSIC_MANIFEST`에 아래 형식의 로컬 JSON
+경로를 지정하세요. WAV는 목록과 같은 폴더에 두고 영상 길이 이상의 파일을 준비합니다.
+채널 키는 ai, market, running, camping, travel입니다. 목록에 없는 채널은 자체 음원을
+사용합니다. 승인 정보는 licenses.json에, 크레딧과 이용 근거는 caption.txt에 남습니다.
+
+```json
+{
+  "market": {
+    "file": "market.wav",
+    "sha256": "검토한 WAV 파일의 SHA-256",
+    "credit": "곡명 및 제작자",
+    "license_url": "해당 음원에 적용되는 이용약관 URL",
+    "commercial_use": true,
+    "video_sync": true
+  }
+}
+```

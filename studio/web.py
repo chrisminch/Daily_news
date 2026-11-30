@@ -35,7 +35,7 @@ button{margin:6px}li{margin:8px}
 <label>활용 및 조건<textarea name="action" required maxlength="140">{{story.action}}</textarea></label>
 <label>테마 <select name="theme">{% for key in themes %}<option {% if key == channel %}selected{% endif %}>{{key}}</option>{% endfor %}</select></label>
 <label>길이 <select name="duration"><option>10</option><option>15</option><option>30</option></select></label>
-<label>음원 <select name="music"><option value="original">자체 합성</option><option value="silent">무음</option></select></label>
+<label>음원 <select name="music"><option value="original">채널별 BGM</option><option value="silent">무음</option></select></label>
 <button name="intent" value="sample">샘플 영상 생성</button><button name="intent" value="live">즉시 수집</button>
 </form></section>
 <section><details {% if cover_message %}open{% endif %}><summary>첫 장면 사진 등록</summary>

@@ -1,15 +1,14 @@
 import json
-import math
 import os
 import shutil
 import subprocess
 import wave
-from array import array
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 from .covers import select_cover
+from .music import CUES, approved_track, synthesize
 from .models import LABELS, News, Story
 
 THEMES = {
@@ -79,24 +78,6 @@ def render_cards(news, story, destination, theme=None, cover=None):
         image.save(destination / f"scene_{index:02}.png")
 
 
-def soundtrack(path, seconds, music):
-    rate = 24000
-    samples = array("h")
-    chords = ((130.81, 164.81, 196), (110, 130.81, 164.81), (87.31, 130.81, 174.61))
-    for i in range(rate * seconds):
-        t = i / rate
-        envelope = min(1, t * 2, (seconds - t) * 2)
-        chord = chords[int(t / 2) % len(chords)]
-        signal = sum(math.sin(2 * math.pi * f * t) for f in chord) if music == "original" else 0
-        samples.append(int(720 * envelope * signal))
-    import sys
-    if sys.byteorder == "big":
-        samples.byteswap()
-    with wave.open(str(path), "wb") as audio:
-        audio.setparams((1, 2, rate, 0, "NONE", "not compressed"))
-        audio.writeframes(samples.tobytes())
-
-
 def timestamp(seconds):
     return f"00:00:{seconds:02},000"
 
@@ -118,7 +99,21 @@ def build(news: News, story: Story, destination: Path, duration=10, theme=None, 
         "\n".join(f"{i+1}\n{timestamp(bounds[i])} --> {timestamp(bounds[i+1])}\n{line}\n"
                   for i, line in enumerate(lines)), encoding="utf-8")
     audio = destination / "background.wav"
-    soundtrack(audio, duration, music)
+    track = approved_track(news.channel) if music == "original" else None
+    if track:
+        path, rights = track
+        with wave.open(str(path), "rb") as src:
+            count = duration * src.getframerate()
+            if src.getnframes() < count:
+                raise ValueError("외부 음원의 길이가 영상보다 짧습니다.")
+            with wave.open(str(audio), "wb") as dest:
+                dest.setparams(src.getparams())
+                dest.writeframes(src.readframes(count))
+        music_credit = rights["credit"] + " · " + rights["license_url"]
+    else:
+        synthesize(audio, duration, news.channel, music == "silent")
+        music_credit = "무음" if music == "silent" else "자체 제작 · " + CUES[news.channel][0]
+        rights = {"credit": music_credit}
     args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-filter_complex_threads", "1"]
     filters = []
     for i in range(3):
@@ -133,11 +128,13 @@ def build(news: News, story: Story, destination: Path, duration=10, theme=None, 
     args += ["-i", str(audio), "-filter_complex", ";".join(filters), "-map", "[v]", "-map", "3:a",
              "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "20",
              "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(destination / "video.mp4")]
+    if track:
+        args[-1:-1] = ["-af", f"highpass=f=90,loudnorm=I=-22:TP=-2:LRA=9,afade=t=out:st={duration-.5}:d=0.5", "-ar", "48000"]
     try:
         subprocess.run(args, check=True, capture_output=True, text=True, timeout=240)
     finally:
         audio.unlink(missing_ok=True)
-    credit = "Pillow 자체 제작 카드 · " + ("프로그램 합성 음원" if music == "original" else "무음")
+    credit = "Pillow 자체 제작 카드 · " + music_credit
     if cover:
         asset = cover.asset
         credit += (f"\n사진: {asset.rights_holder} · {asset.source_url} "
@@ -148,7 +145,7 @@ def build(news: News, story: Story, destination: Path, duration=10, theme=None, 
     (destination / "sources.json").write_text(
         json.dumps([news.model_dump(mode="json")], ensure_ascii=False, indent=2), encoding="utf-8")
     (destination / "licenses.json").write_text(
-        json.dumps({"visuals": "cover_photo" if cover else "original", "audio": music,
+        json.dumps({"visuals": "cover_photo" if cover else "original", "audio": "licensed" if track else music, "audio_details": rights,
                     "external_media": [cover.asset.model_dump(mode="json")] if cover else []},
                    ensure_ascii=False, indent=2), encoding="utf-8")
     (destination / "report.md").write_text(

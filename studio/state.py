@@ -9,6 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from .covers import select_cover
+from .music import approved_track
 from .render import build
 
 
@@ -56,6 +57,9 @@ def produce(news, story, duration=10, theme=None, music="original"):
     cover = select_cover(news)
     if news.sample:
         identity += story.model_dump_json() + str((duration, theme, music))
+        if music == "original":
+            track = approved_track(news.channel)
+            identity += str(track[1]) if track else "channel-score-v1"
         if cover:
             identity += cover.asset.model_dump_json()
     key = hashlib.sha256(identity.encode()).hexdigest()[:24]
