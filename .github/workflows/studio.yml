@@ -3,10 +3,6 @@ on:
   push:
     paths-ignore:
       - README.md
-  schedule:
-    - cron: '0 22 * * *'
-    - cron: '30 22 * * *'
-    - cron: '0 8 * * *'
   workflow_dispatch:
     inputs:
       mode:
@@ -45,7 +41,7 @@ jobs:
           path: output/samples/
           if-no-files-found: error
   live:
-    if: github.event_name == 'schedule' || inputs.mode == 'live'
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'live'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -80,13 +76,7 @@ jobs:
           RESEARCH_CONFIG_JSON: ${{ secrets.STUDIO_RESEARCH_CONFIG_JSON }}
           CHANNEL: ${{ inputs.channel }}
           EDITION: ${{ inputs.edition }}
-          SCHEDULE: ${{ github.event.schedule }}
         run: |
-          case "$SCHEDULE" in
-            '0 22 * * *') CHANNEL=ai ;;
-            '30 22 * * *') CHANNEL=market; EDITION=morning ;;
-            '0 8 * * *') CHANNEL=market; EDITION=close ;;
-          esac
           if [ -n "$RESEARCH_CONFIG_JSON" ]; then
             printf '%s' "$RESEARCH_CONFIG_JSON" > "$RUNNER_TEMP/research.json"
             export STUDIO_RESEARCH_CONFIG="$RUNNER_TEMP/research.json"

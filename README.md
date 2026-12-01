@@ -32,9 +32,8 @@ python -m studio.cli live --channel market --edition morning
 python -m studio.cli live --channel market --edition close
 ```
 
-GitHub Actions는 한국시간 AI 07:00, 경제 07:30 및 17:00에 예약 실행합니다. 스케줄 실행이
-지연되어도 경제판은 예정된 시각을 기준으로 자료를 고릅니다. 오전판은 전날 17:00부터
-07:30까지, 마감판은 당일 07:30부터 17:00까지의 기사를 조회합니다. 결과물에 `blog.md`가
+GitHub Actions에서 브리핑을 수동으로 실행할 수 있습니다. 오전판은 한국시간 전날
+17:00부터 07:30까지, 마감판은 당일 07:30부터 17:00까지의 기사를 조회합니다. 결과물에 `blog.md`가
 포함됩니다. 자료 누락이나 네트워크 오류는 실행 이력에 남습니다.
 
 - 매일경제 경제·증권·기업경영, 한국경제 경제·증권·국제, 매일경제TV 증권 RSS를 조회합니다.
