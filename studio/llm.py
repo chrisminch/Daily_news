@@ -43,6 +43,7 @@ class OpenAIProvider:
         client = OpenAI(max_retries=2, timeout=35)
         schema = Story.model_json_schema()
         schema["properties"].pop("outlook")
+        schema["properties"].pop("cards")
         # Structured Outputs uses a strict JSON Schema subset. Pydantic enforces constraints after parsing.
         properties = {}
         for name, spec in schema["properties"].items():

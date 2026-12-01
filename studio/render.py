@@ -47,9 +47,14 @@ def text_block(draw, message, y, width, height, size, color):
     raise ValueError("카드 문구를 줄여 주세요.")
 
 
-def render_cards(news, story, destination, theme=None, cover=None):
+def render_cards(news, story, destination, theme=None, cover=None, *, expanded=False):
     background, accent, foreground = THEMES[theme or news.channel]
-    for index, message in enumerate((story.title, story.detail, story.action), 1):
+    cards = story.cards if expanded else []
+    messages = [story.title, *(card.headline for card in cards)] if cards else [
+        story.title, story.detail, story.action]
+    for index, message in enumerate(messages, 1):
+        card = cards[index-2] if cards and index > 1 else None
+        chart = card.show_chart if card else index == 2
         image = Image.new("RGB", (1080, 1920), background)
         draw = ImageDraw.Draw(image)
         draw.rounded_rectangle((96, 260, 244, 273), radius=6, fill=accent)
@@ -62,10 +67,18 @@ def render_cards(news, story, destination, theme=None, cover=None):
             mask = Image.linear_gradient("L").resize(tint.size)
             image.paste(tint, (0, 875), mask)
             text_block(draw, message, 1120, 780, 285, 76, foreground)
+        elif card:
+            text_block(draw, message, 485, 810, 195, 70, accent)
+            if chart:
+                text_block(draw, card.body, 680, 800, 245, 54, foreground)
+            else:
+                lead, _, supporting = card.body.partition("\n")
+                text_block(draw, lead, 725, 800, 210, 70, foreground)
+                text_block(draw, supporting, 1000, 800, 355, 53, foreground)
         else:
             text_block(draw, message, 510, 780, 665 if not news.chart or index != 2 else 515,
                        100 if index == 1 else 76, foreground)
-        if news.chart and index == 2 and len(news.chart) > 1:
+        if chart and len(news.chart) > 1:
             lo, hi = min(news.chart), max(news.chart)
             points = [(100 + i * 760 / (len(news.chart) - 1),
                        1300 - 210 * (v - lo) / (hi - lo or 1))
@@ -77,8 +90,15 @@ def render_cards(news, story, destination, theme=None, cover=None):
                     draw.text((x, 1325), label, font=ImageFont.truetype(font_path(), 28),
                               fill=foreground, anchor="mt")
             draw.line(points, fill=accent, width=8)
-        footer = "출처 · " + news.publisher if index == 3 else ("핵심 소식" if index == 1 else "주요 정보")
-        text_block(draw, footer, 1450, 780, 112, 38, accent)
+            if card and len(points) <= 5:
+                value_font = ImageFont.truetype(font_path(), 36)
+                for (x, y), value in zip(points, news.chart):
+                    draw.text((x, y - 32), f"{value:,.2f}", font=value_font, fill=foreground,
+                              anchor="ms", stroke_width=3, stroke_fill=background)
+        if index == len(messages):
+            text_block(draw, "출처 · " + news.publisher, 1450, 780, 112, 38, accent)
+        elif not cards:
+            text_block(draw, "핵심 소식" if index == 1 else "주요 정보", 1450, 780, 112, 38, accent)
         image.save(destination / f"scene_{index:02}.png")
 
 
@@ -100,12 +120,18 @@ def build(news: News, story: Story, destination: Path, duration=DEFAULT_DURATION
           cover=_AUTO_COVER):
     if duration not in SCENE_BOUNDS or music not in ("original", "silent"):
         raise ValueError("지원하지 않는 길이 또는 음원입니다.")
-    bounds = SCENE_BOUNDS[duration]
+    expanded = bool(story.cards) and duration >= 25
+    if expanded:
+        interval = duration // (len(story.cards) + 1)
+        bounds = (*range(0, interval * (len(story.cards) + 1), interval), duration)
+        lines = [story.title, *(f"{card.headline}\n{card.body}" for card in story.cards)]
+    else:
+        bounds = SCENE_BOUNDS[duration]
+        lines = [story.title, story.detail, story.action]
     if cover is _AUTO_COVER:
         cover = select_cover(news)
-    render_cards(news, story, destination, theme, cover)
+    render_cards(news, story, destination, theme, cover, expanded=expanded)
     shutil.copyfile(destination / "scene_01.png", destination / "thumbnail.png")
-    lines = (story.title, story.detail, story.action)
     (destination / "subtitles.srt").write_text(
         "\n".join(f"{i+1}\n{timestamp(bounds[i])} --> {timestamp(bounds[i+1])}\n{line}\n"
                   for i, line in enumerate(lines)), encoding="utf-8")
@@ -127,16 +153,18 @@ def build(news: News, story: Story, destination: Path, duration=DEFAULT_DURATION
         rights = {"credit": music_credit}
     args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-filter_complex_threads", "1"]
     filters = []
-    for i in range(3):
+    for i in range(len(lines)):
         frames = (bounds[i+1] - bounds[i]) * 30
         args += ["-i", str(destination / f"scene_{i+1:02}.png")]
         motion = ("z='1.0+on*0.00017':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2'",
                   "z=1.035:x='(iw-iw/zoom)*on/" + str(frames) + "':y='(ih-ih/zoom)/2'",
-                  "z=1:x=0:y=0")[i]
+                  "z=1:x=0:y=0")[min(i, 2)]
+        fade = "" if expanded else f",fade=in:s=0:n=7,fade=out:s={frames-7}:n=7"
         filters.append(f"[{i}:v]zoompan={motion}:d={frames}:s=1080x1920:fps=30,"
-                       f"format=yuv420p,setsar=1,fade=in:s=0:n=7,fade=out:s={frames-7}:n=7[v{i}]")
-    filters.append("[v0][v1][v2]concat=n=3:v=1:a=0[v]")
-    args += ["-i", str(audio), "-filter_complex", ";".join(filters), "-map", "[v]", "-map", "3:a",
+                       f"format=yuv420p,setsar=1{fade}[v{i}]")
+    inputs = "".join(f"[v{i}]" for i in range(len(lines)))
+    filters.append(f"{inputs}concat=n={len(lines)}:v=1:a=0[v]")
+    args += ["-i", str(audio), "-filter_complex", ";".join(filters), "-map", "[v]", "-map", f"{len(lines)}:a",
              "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "20",
              "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(destination / "video.mp4")]
     if track:
@@ -156,7 +184,7 @@ def build(news: News, story: Story, destination: Path, duration=DEFAULT_DURATION
     if news.edition:
         groups = (
             ("언론 보도", "media"),
-            ("기업 공시", "official"),
+            ("공식 자료·기업 공시", "official"),
             ("증권사 리서치", "research"),
         )
         links = ""

@@ -41,6 +41,7 @@ def usage(model, input_tokens, output_tokens):
 
 def public_text(story):
     text = " ".join((story.title, story.detail, story.action, story.description, *story.hashtags, story.outlook))
+    text += " " + " ".join(f"{card.headline} {card.body}" for card in story.cards)
     if re.search(r"\b(?:sk-[\w-]{12,}|gh[pousr]_[\w]{12,}|github_pat_[\w]+|AKIA[A-Z0-9]{16})\b"
                  r"|[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|\b01[016789][ -]?\d{3,4}[ -]?\d{4}\b", text):
         raise ValueError("게시 문구에서 비밀정보 또는 개인정보 패턴이 발견됐습니다.")

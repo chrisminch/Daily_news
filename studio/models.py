@@ -38,6 +38,12 @@ class News(BaseModel):
     edition: Literal["morning", "close"] | None = None
 
 
+class NewsCard(BaseModel):
+    headline: Line
+    body: Line
+    show_chart: bool = False
+
+
 class Story(BaseModel):
     title: Line
     detail: Line
@@ -48,6 +54,7 @@ class Story(BaseModel):
     confidence: int = Field(ge=1, le=10)
     usefulness: int = Field(ge=1, le=10)
     outlook: str = ""
+    cards: list[NewsCard] = Field(default_factory=list, max_length=5)
 
 
 class MediaAsset(BaseModel):

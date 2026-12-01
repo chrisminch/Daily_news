@@ -15,7 +15,7 @@ from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
 from .collect import collect, get
-from .models import Channel, News, Reference, Story
+from .models import Channel, News, NewsCard, Reference, Story
 
 SEOUL = ZoneInfo("Asia/Seoul")
 NEW_YORK = ZoneInfo("America/New_York")
@@ -195,6 +195,35 @@ def krx_close(cutoff):
     return facts, str(rights_url)
 
 
+def exchange_rate_cards(published, points):
+    latest_day, latest = points[-1]
+    previous_day, previous = points[-2]
+    change = latest - previous
+    change_percent = (change / previous) * 100
+    local_release = published.astimezone(SEOUL)
+    gaps = [
+        left_day + timedelta(days=offset)
+        for (left_day, _), (right_day, _) in zip(points, points[1:])
+        for offset in range(1, (right_day - left_day).days)
+        if (left_day + timedelta(days=offset)).weekday() < 5
+    ]
+    if gaps:
+        dates = ", ".join(day.strftime("%m/%d") for day in gaps)
+        observation = NewsCard(headline="숫자가 비어 있는 날", body=f"{dates} 연준 표에 수치 없음\n발표된 관측값만 비교")
+    else:
+        observation = NewsCard(headline="환율 숫자를 읽는 법", body="달러 1개당 원화 금액\n수치가 내리면 달러 환산액도 감소")
+    return [
+        NewsCard(headline="지난주 원·달러 흐름", body="미 연준 뉴욕 정오 관측값 · 원", show_chart=True),
+        NewsCard(headline="직전 관측일 대비", body=f"{change:+,.2f}원  ({change_percent:+.2f}%)\n"
+                 f"{previous_day:%m/%d} {previous:,.2f}원\n{latest_day:%m/%d} {latest:,.2f}원"),
+        NewsCard(headline="1,000달러를 환산하면", body=f"{previous_day:%m/%d}  {previous * 1000:,.0f}원\n"
+                 f"{latest_day:%m/%d}  {latest * 1000:,.0f}원\n관측 환율 적용 · 수수료 제외"),
+        observation,
+        NewsCard(headline="관측일과 발표일", body=f"마지막 관측  {latest_day:%m/%d} 뉴욕 정오\n"
+                 f"주간 발표  {local_release:%m/%d %H:%M} 한국시간"),
+    ]
+
+
 def market_brief(now=None, edition=None, analyze_outlook=None):
     now = now or datetime.now(UTC)
     edition, since, cutoff = edition_window(now, edition)
@@ -249,7 +278,12 @@ def market_brief(now=None, edition=None, analyze_outlook=None):
                       action="\n".join(facts[2:]),
                       description=f"{cutoff:%Y-%m-%d} KRX 종가 기준. " + " · ".join(facts),
                       hashtags=["#경제브리핑", "#코스피", "#코스닥"],
-                      importance=8, confidence=10, usefulness=8, outlook=outlook)
+                      importance=8, confidence=10, usefulness=8, outlook=outlook,
+                      cards=[
+                          *(NewsCard(headline=label, body=fact.removeprefix(label).strip() + "\n전 거래일 종가 대비")
+                            for label, fact in zip(("코스피", "코스닥", "삼성전자", "SK하이닉스"), facts)),
+                          NewsCard(headline="집계 기준", body=f"{cutoff:%m/%d} 한국거래소 종가\n등락률은 전 거래일 종가와 비교"),
+                      ])
         return (news, story), errors
     published, points = data
     latest_day, latest = points[-1]
@@ -271,5 +305,5 @@ def market_brief(now=None, edition=None, analyze_outlook=None):
                 references=media)
     story = Story(title=title, detail=detail, action=action, description=description,
                   hashtags=["#경제브리핑", "#환율", "#미국연준"], importance=8, confidence=10,
-                  usefulness=8, outlook=outlook)
+                  usefulness=8, outlook=outlook, cards=exchange_rate_cards(published, points))
     return (news, story), errors

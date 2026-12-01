@@ -173,7 +173,7 @@ def artifact(key, filename):
     import re
     if not re.fullmatch("[a-f0-9]{24}", key) or filename not in {
         "video.mp4", "thumbnail.png", "caption.txt", "scene_01.png", "scene_02.png",
-        "scene_03.png", "subtitles.srt", "sources.json", "licenses.json", "report.md", "blog.md",
+        "scene_03.png", "scene_04.png", "scene_05.png", "scene_06.png", "subtitles.srt", "sources.json", "licenses.json", "report.md", "blog.md",
     }:
         abort(404)
     return send_from_directory(Path(os.getenv("STUDIO_OUTPUT", "output")).resolve() / key,
