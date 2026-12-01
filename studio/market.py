@@ -15,6 +15,7 @@ from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
 from .collect import collect, get
+from .diagnostics import error_fields, record
 from .models import Channel, News, NewsCard, Reference, Story
 
 SEOUL = ZoneInfo("Asia/Seoul")
@@ -96,6 +97,7 @@ class ResearchEntry(BaseModel):
 def research(as_of, since, *, extract=False):
     path = os.getenv("STUDIO_RESEARCH_CONFIG")
     if not path:
+        record("market_source_skipped", source="research", reason="not_configured")
         return []
     entries = TypeAdapter(list[ResearchEntry]).validate_json(Path(path).read_bytes())
     result = []
@@ -130,6 +132,7 @@ def research(as_of, since, *, extract=False):
 def disclosures(cutoff):
     key = os.getenv("OPENDART_API_KEY")
     if not key:
+        record("market_source_skipped", source="opendart", reason="missing_api_key")
         return []
     results = []
     for code in ("00126380", "00164779"):
@@ -137,9 +140,13 @@ def disclosures(cutoff):
             "crtfc_key": key, "corp_code": code, "bgn_de": (cutoff.date() - timedelta(days=1)).strftime("%Y%m%d"),
             "end_de": cutoff.strftime("%Y%m%d"), "last_reprt_at": "Y", "page_count": 100,
         }))
-        if payload.get("status") == "013":
+        code_from_provider = payload.get("status")
+        match = code_from_provider in ("000", "013")
+        record("market_source_result", source="opendart", status=code_from_provider if match else None,
+               reason="received" if match else "provider_error", count=len(payload.get("list") or []))
+        if code_from_provider == "013":
             continue
-        if payload.get("status") != "000":
+        if not match:
             raise ValueError("OpenDART 응답 오류")
         for item in payload["list"]:
             day = datetime.strptime(item["rcept_dt"], "%Y%m%d").date()
@@ -159,11 +166,13 @@ def krx_close(cutoff):
     key = os.getenv("KRX_API_KEY")
     rights = os.getenv("STUDIO_KRX_PERMISSION_URL")
     if not (key and rights):
+        record("market_source_skipped", source="krx", reason="credentials_or_permission_missing")
         return None
     rights_url = TypeAdapter(HttpUrl).validate_python(rights)
     if rights_url.scheme != "https" or rights_url.username or rights_url.password or rights_url.query:
         raise ValueError("공개 가능한 KRX 사용 승인 근거 URL이 필요합니다.")
     if cutoff.weekday() >= 5:
+        record("market_source_skipped", source="krx", reason="weekend", trade_date=cutoff.date().isoformat())
         return None
 
     day = cutoff.strftime("%Y%m%d")
@@ -180,6 +189,7 @@ def krx_close(cutoff):
             payload = json.loads(get(KRX_APIS + endpoint, params={"basDd": day}, headers={"AUTH_KEY": key}))
             cache[endpoint] = payload["OutBlock_1"]
         rows = cache[endpoint]
+        record("market_source_result", source="krx", dataset=endpoint, trade_date=day, count=len(rows))
         if not rows:
             return None
         row = next((row for row in rows if row.get(identifier, "").strip() == name), None)
@@ -242,6 +252,7 @@ def closing_cards(facts):
 def market_brief(now=None, edition=None, analyze_outlook=None):
     now = now or datetime.now(UTC)
     edition, since, cutoff = edition_window(now, edition)
+    record("market_window", edition=edition, since=since.isoformat(), through=cutoff.isoformat())
     headlines, errors = collect(Channel.market, cutoff, feeds=FEEDS, since=since,
                                 metadata_only=True, allow_empty=True)
     tokens = ("코스피", "코스닥", "증시", "삼성전자", "하이닉스") if edition == "close" else (
@@ -261,7 +272,8 @@ def market_brief(now=None, edition=None, analyze_outlook=None):
             media.append(ref)
     try:
         media.extend(disclosures(cutoff))
-    except (ValueError, KeyError, httpx.HTTPError):
+    except (ValueError, KeyError, httpx.HTTPError) as error:
+        record("market_source_error", source="opendart", **error_fields(error))
         errors.append("OpenDART 공시 조회 오류")
     if edition == "close":
         data = krx_close(cutoff)
@@ -273,15 +285,22 @@ def market_brief(now=None, edition=None, analyze_outlook=None):
             return None, errors
     else:
         data = parse_h10(get(H10_URL), cutoff)
-        if not data or data[0] <= since:
+        selected = bool(data and data[0] > since)
+        record("market_source_result", source="fed_h10", count=len(data[1]) if data else 0,
+               release=data[0].isoformat() if data else None,
+               reason="usable" if selected else "no_release_in_window")
+        if not selected:
             return None, errors
     outlook = ""
     try:
         reports = research(cutoff, since, extract=analyze_outlook is not None)
         media.extend(ref for ref, _ in reports)
+        record("market_source_result", source="research", count=len(reports),
+               analysis_enabled=analyze_outlook is not None)
         if reports and analyze_outlook:
             outlook = analyze_outlook(reports)
-    except (ValueError, OSError, KeyError, PyPdfError, httpx.HTTPError, APIError):
+    except (ValueError, OSError, KeyError, PyPdfError, httpx.HTTPError, APIError) as error:
+        record("market_source_error", source="research", **error_fields(error))
         errors.append("승인된 증권사 리서치 조회·분석 오류")
     if edition == "close":
         facts, terms = data

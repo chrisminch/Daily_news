@@ -1,9 +1,11 @@
 import json
 import os
+import time
 from typing import Protocol
 
-from openai import OpenAI
+from openai import DefaultHttpxClient, OpenAI
 
+from .diagnostics import error_fields, record
 from .models import News, Story
 from .state import usage
 
@@ -12,13 +14,39 @@ class Provider(Protocol):
     def analyze(self, news: News) -> Story: ...
 
 
+def complete(**kwargs):
+    attempt = 0
+    start = 0.0
+
+    def on_request(_request):
+        nonlocal attempt, start
+        attempt += 1
+        start = time.monotonic()
+        record("openai_request", attempt=attempt)
+
+    def on_response(response):
+        record("openai_response", attempt=attempt, status=response.status_code,
+               elapsed_ms=round((time.monotonic() - start) * 1000))
+
+    if not os.getenv("OPENAI_API_KEY"):
+        record("openai_skipped", reason="missing_api_key")
+        raise RuntimeError("OPENAI_API_KEY is required for analysis")
+    try:
+        with OpenAI(max_retries=2, timeout=35, http_client=DefaultHttpxClient(
+            event_hooks={"request": [on_request], "response": [on_response]}
+        )) as client:
+            return client.chat.completions.create(**kwargs)
+    except Exception as error:
+        record("openai_error", attempts=attempt, **error_fields(error))
+        raise
+
+
 class OpenAIProvider:
     def analyze_outlook(self, reports):
         model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
-        client = OpenAI(max_retries=2, timeout=35)
         # Use one attributed source so each perspective stays independently verifiable.
         ref, excerpt = reports[0]
-        result = client.chat.completions.create(
+        result = complete(
             model=model, max_completion_tokens=170,
             messages=[
                 {"role": "system", "content": (
@@ -40,7 +68,6 @@ class OpenAIProvider:
 
     def analyze(self, news: News) -> Story:
         model = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
-        client = OpenAI(max_retries=2, timeout=35)
         schema = Story.model_json_schema()
         schema["properties"].pop("outlook")
         schema["properties"].pop("cards")
@@ -48,7 +75,7 @@ class OpenAIProvider:
         properties = {}
         for name, spec in schema["properties"].items():
             properties[name] = {key: spec[key] for key in ("type", "items") if key in spec}
-        response = client.chat.completions.create(
+        response = complete(
             model=model,
             messages=[
                 {"role": "system", "content":

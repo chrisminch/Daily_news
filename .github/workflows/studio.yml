@@ -7,7 +7,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [sample, live]
+        options: [sample, live, diagnose]
         default: sample
       channel:
         type: choice
@@ -41,7 +41,7 @@ jobs:
           path: output/samples/
           if-no-files-found: error
   live:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'live'
+    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'live' || inputs.mode == 'diagnose')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -53,9 +53,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk
+      - if: inputs.mode == 'live'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg fonts-noto-cjk
       - run: pip install -r requirements.txt
       - name: Restore SQLite state
+        if: inputs.mode == 'live'
         run: |
           mkdir -p state
           if git ls-remote --exit-code --heads origin studio-state >/dev/null; then
@@ -74,6 +76,7 @@ jobs:
           KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
           STUDIO_KRX_PERMISSION_URL: ${{ vars.STUDIO_KRX_PERMISSION_URL }}
           RESEARCH_CONFIG_JSON: ${{ secrets.STUDIO_RESEARCH_CONFIG_JSON }}
+          MODE: ${{ inputs.mode }}
           CHANNEL: ${{ inputs.channel }}
           EDITION: ${{ inputs.edition }}
         run: |
@@ -81,7 +84,7 @@ jobs:
             printf '%s' "$RESEARCH_CONFIG_JSON" > "$RUNNER_TEMP/research.json"
             export STUDIO_RESEARCH_CONFIG="$RUNNER_TEMP/research.json"
           fi
-          args=(live --channel "${CHANNEL:-all}")
+          args=("$MODE" --channel "${CHANNEL:-all}")
           if [ -n "$EDITION" ] && [ "$EDITION" != auto ]; then
             args+=(--edition "$EDITION")
           fi
@@ -92,8 +95,14 @@ jobs:
           name: daily-content-${{ github.run_id }}
           path: output/
           if-no-files-found: ignore
-      - name: Persist SQLite state
+      - uses: actions/upload-artifact@v4
         if: always()
+        with:
+          name: daily-news-diagnostics-${{ github.run_id }}
+          path: state/diagnostics/
+          if-no-files-found: ignore
+      - name: Persist SQLite state
+        if: always() && inputs.mode == 'live'
         run: |
           test -s state/studio.sqlite3 || exit 0
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

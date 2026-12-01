@@ -19,11 +19,31 @@ python -m pytest -q
 
 ## 구성과 연결 범위
 
-- `studio.collect`는 공식 AI RSS/Atom과 경제 언론사 RSS의 게시 시각, URL 및 중복을 확인합니다.
+- `studio.collect`는 공식 AI RSS, GitHub Releases API, 경제 언론사 RSS의 게시 시각, URL 및 중복을 확인합니다.
 - `studio.market`는 경제 수치를 공식 출처에서 확인하고, 언론 보도·공시·리서치 링크를 함께 기록합니다.
 - `studio.llm`은 OpenAI Structured Outputs 및 Pydantic 검증을 사용합니다. `OPENAI_API_KEY`를 로컬 .env 또는 GitHub Secrets에 등록하세요. 모델별 단가를 직접 설정하면 추정 비용을 기록합니다.
 - `studio.licenses`는 사람이 확인한 미디어 권리 기록을 검증합니다. 승인된 사진과 WAV를 영상에 넣을 수 있습니다. 기본 그래픽과 음원은 프로그램에서 생성합니다.
 - `studio.state`는 SQLite에 실행, 사용량, 승인 및 중복 기록을 저장합니다. 현재 제작물에는 게시글, 출처 및 라이선스 JSON, PNG 카드와 썸네일, SRT, 보고서, MP4가 포함됩니다.
+
+## 수집 진단
+
+```sh
+python -m studio.cli diagnose --channel all
+```
+
+GitHub Actions의 수동 실행에서 `diagnose` 모드를 선택할 수도 있습니다. 이 모드는
+RSS와 금융 데이터 수집 경로를 조회하며 OpenAI 분석이나 영상 인코딩을 실행하지 않습니다.
+수집과 제작을 함께 실행하려면 `live`를 선택하세요.
+
+`state/diagnostics/`에 채널 실행 단위의 JSONL 기록이 생성됩니다. GitHub Actions에서는
+실패한 실행에서도 진단 아티팩트를 내려받을 수 있습니다. 기록에는 HTTP 상태 코드,
+응답 시간, 시도 번호와 대기 시간, 피드 수신 건수와 채택·제외 사유별 건수, 분석 시작 여부와
+실패 단계가 들어갑니다. `STUDIO_DIAGNOSTICS`로 로컬 기록 경로를 변경할 수 있습니다.
+
+- `collection_error`는 수집 단계 실패를 뜻합니다.
+- `no_new_information`은 조회한 자료에서 새 브리핑 후보가 발견되지 않은 경우입니다.
+- `analysis_error`와 `render_error`는 각각 분석과 제작 단계의 실패입니다.
+- `partial_error`는 일부 출처에서 오류가 발생한 경우입니다.
 
 ## 경제 브리핑
 
