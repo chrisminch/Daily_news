@@ -6,6 +6,7 @@ import wave
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont, ImageOps
+from zoneinfo import ZoneInfo
 
 from .covers import select_cover
 from .music import CUES, approved_track, synthesize
@@ -14,9 +15,6 @@ from .models import LABELS, News, Story
 THEMES = {
     "ai": ("#09182d", "#7abaff", "#f0f6ff"),
     "market": ("#171510", "#f5c66c", "#fff8e8"),
-    "running": ("#fff7ed", "#a33c09", "#2c1a12"),
-    "camping": ("#343b2a", "#eadcb3", "#fff9e8"),
-    "travel": ("#e4f5ff", "#075985", "#102c40"),
 }
 
 
@@ -58,12 +56,12 @@ def render_cards(news, story, destination, theme=None, cover=None):
         label = LABELS[news.channel] + (" · 샘플" if news.sample else "")
         text_block(draw, label, 305, 800, 110, 44, accent)
         if index == 1 and cover:
-            photo = ImageOps.contain(cover.image, (780, 660), Image.Resampling.LANCZOS)
-            x = 96 + (780 - photo.width) // 2
-            y = 435 + (660 - photo.height) // 2
-            draw.rounded_rectangle((96, 435, 876, 1095), radius=18, fill=foreground)
-            image.paste(photo, (x, y), photo)
-            text_block(draw, message, 1140, 780, 285, 76, foreground)
+            photo = ImageOps.fit(cover.image, (1080, 950), Image.Resampling.LANCZOS)
+            image.paste(photo, (0, 350), photo)
+            tint = Image.new("RGB", (1080, 425), background)
+            mask = Image.linear_gradient("L").resize(tint.size)
+            image.paste(tint, (0, 875), mask)
+            text_block(draw, message, 1120, 780, 285, 76, foreground)
         else:
             text_block(draw, message, 510, 780, 665 if not news.chart or index != 2 else 515,
                        100 if index == 1 else 76, foreground)
@@ -72,6 +70,12 @@ def render_cards(news, story, destination, theme=None, cover=None):
             points = [(100 + i * 760 / (len(news.chart) - 1),
                        1300 - 210 * (v - lo) / (hi - lo or 1))
                       for i, v in enumerate(news.chart)]
+            if news.chart_labels:
+                draw.line((100, 1305, 860, 1305), fill=accent, width=2)
+                for (x, y), label in zip(points, news.chart_labels):
+                    draw.ellipse((x - 6, y - 6, x + 6, y + 6), fill=accent)
+                    draw.text((x, 1325), label, font=ImageFont.truetype(font_path(), 28),
+                              fill=foreground, anchor="mt")
             draw.line(points, fill=accent, width=8)
         footer = "출처 · " + news.publisher if index == 3 else ("핵심 소식" if index == 1 else "주요 정보")
         text_block(draw, footer, 1450, 780, 112, 38, accent)
@@ -145,10 +149,26 @@ def build(news: News, story: Story, destination: Path, duration=DEFAULT_DURATION
     if cover:
         asset = cover.asset
         credit += (f"\n사진: {asset.rights_holder} · {asset.source_url} "
-                   f"({asset.license} · {asset.license_url}, 크기 조정 및 카드에 배치)")
+                   f"({asset.license} · {asset.license_url}, 크기 조정, 자르기 및 카드에 배치)")
     (destination / "caption.txt").write_text(
         f"{story.title}\n\n{story.description}\n\n{' '.join(story.hashtags)}\n\n"
         f"출처: {news.publisher} {news.url}\n크레딧: {credit}\n", encoding="utf-8")
+    if news.edition:
+        groups = (
+            ("언론 보도", "media"),
+            ("기업 공시", "official"),
+            ("증권사 리서치", "research"),
+        )
+        links = ""
+        for heading, kind in groups:
+            rows = [f"- [{ref.publisher} ({ref.published.astimezone(ZoneInfo('Asia/Seoul')):%Y-%m-%d})]({ref.url})"
+                    for ref in news.references if ref.kind == kind]
+            if rows:
+                links += f"\n## {heading}\n\n" + "\n".join(rows) + "\n"
+        block = f"\n## 전망\n\n{story.outlook}\n" if story.outlook else ""
+        (destination / "blog.md").write_text(
+            f"# {story.title}\n\n## 확인된 수치\n\n{story.description}\n"
+            f"{block}\n## 데이터 출처\n\n[{news.publisher}]({news.url})\n{links}", encoding="utf-8")
     (destination / "sources.json").write_text(
         json.dumps([news.model_dump(mode="json")], ensure_ascii=False, indent=2), encoding="utf-8")
     (destination / "licenses.json").write_text(

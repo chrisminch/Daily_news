@@ -40,7 +40,7 @@ def usage(model, input_tokens, output_tokens):
 
 
 def public_text(story):
-    text = " ".join((story.title, story.detail, story.action, story.description, *story.hashtags))
+    text = " ".join((story.title, story.detail, story.action, story.description, *story.hashtags, story.outlook))
     if re.search(r"\b(?:sk-[\w-]{12,}|gh[pousr]_[\w]{12,}|github_pat_[\w]+|AKIA[A-Z0-9]{16})\b"
                  r"|[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}|\b01[016789][ -]?\d{3,4}[ -]?\d{4}\b", text):
         raise ValueError("게시 문구에서 비밀정보 또는 개인정보 패턴이 발견됐습니다.")
@@ -55,6 +55,8 @@ def produce(news, story, duration=DEFAULT_DURATION, theme=None, music="original"
     base.mkdir(parents=True, exist_ok=True)
     identity = str(news.url)
     cover = select_cover(news)
+    if news.edition:
+        identity += f"|{news.edition}|{news.published.date()}"
     if news.sample:
         identity += story.model_dump_json() + str((duration, theme, music))
         if music == "original":

@@ -9,7 +9,7 @@ from studio.music import approved_track, synthesize
 
 def test_channel_music_and_silence(tmp_path):
     tracks = set()
-    for channel in ("ai", "market", "running", "camping", "travel"):
+    for channel in ("ai", "market"):
         path = tmp_path / "test.wav"
         synthesize(path, 1, channel, False)
         with wave.open(str(path)) as wav:
@@ -17,8 +17,8 @@ def test_channel_music_and_silence(tmp_path):
             frames = wav.readframes(wav.getframerate())
             assert any(frames)
             tracks.add(frames)
-    assert len(tracks) == 5
-    synthesize(path, 1, "travel", True)
+    assert len(tracks) == 2
+    synthesize(path, 1, "ai", True)
     with wave.open(str(path)) as wav:
         assert not any(wav.readframes(wav.getnframes()))
 
@@ -37,7 +37,7 @@ def test_external_music_requires_matching_approval(tmp_path, monkeypatch):
     entry["video_sync"] = True
     manifest.write_text(json.dumps({"market": entry}))
     assert approved_track("market")[0] == path
-    assert approved_track("travel") is None
+    assert approved_track("ai") is None
     path.write_bytes(b"changed")
     with pytest.raises(ValueError):
         approved_track("market")

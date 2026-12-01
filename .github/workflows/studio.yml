@@ -6,8 +6,6 @@ on:
   schedule:
     - cron: '0 22 * * *'
     - cron: '30 22 * * *'
-    - cron: '0 23 * * *'
-    - cron: '0 0 * * *'
     - cron: '0 8 * * *'
   workflow_dispatch:
     inputs:
@@ -17,8 +15,13 @@ on:
         default: sample
       channel:
         type: choice
-        options: [all, ai, market, running, camping, travel]
+        options: [all, ai, market]
         default: all
+      edition:
+        type: choice
+        options: [auto, morning, close]
+        default: auto
+
 permissions:
   contents: read
 jobs:
@@ -71,20 +74,28 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OPENAI_INPUT_PER_MILLION: ${{ vars.OPENAI_INPUT_PER_MILLION }}
           OPENAI_OUTPUT_PER_MILLION: ${{ vars.OPENAI_OUTPUT_PER_MILLION }}
+          OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
+          KRX_API_KEY: ${{ secrets.KRX_API_KEY }}
+          STUDIO_KRX_PERMISSION_URL: ${{ vars.STUDIO_KRX_PERMISSION_URL }}
+          RESEARCH_CONFIG_JSON: ${{ secrets.STUDIO_RESEARCH_CONFIG_JSON }}
           CHANNEL: ${{ inputs.channel }}
+          EDITION: ${{ inputs.edition }}
           SCHEDULE: ${{ github.event.schedule }}
         run: |
           case "$SCHEDULE" in
             '0 22 * * *') CHANNEL=ai ;;
-            '30 22 * * *'|'0 8 * * *') CHANNEL=market ;;
-            '0 23 * * *') CHANNEL=running ;;
-            '0 0 * * *')
-              rc=0
-              python -m studio.cli live --channel camping || rc=1
-              python -m studio.cli live --channel travel || rc=1
-              exit "$rc" ;;
+            '30 22 * * *') CHANNEL=market; EDITION=morning ;;
+            '0 8 * * *') CHANNEL=market; EDITION=close ;;
           esac
-          python -m studio.cli live --channel "${CHANNEL:-all}"
+          if [ -n "$RESEARCH_CONFIG_JSON" ]; then
+            printf '%s' "$RESEARCH_CONFIG_JSON" > "$RUNNER_TEMP/research.json"
+            export STUDIO_RESEARCH_CONFIG="$RUNNER_TEMP/research.json"
+          fi
+          args=(live --channel "${CHANNEL:-all}")
+          if [ -n "$EDITION" ] && [ "$EDITION" != auto ]; then
+            args+=(--edition "$EDITION")
+          fi
+          python -m studio.cli "${args[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

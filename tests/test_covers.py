@@ -40,7 +40,7 @@ class CoverTests(unittest.TestCase):
             with patch.dict(os.environ, {"STUDIO_COVERS": str(manifest)}):
                 manifest.write_text(json.dumps([article, person]), encoding="utf-8")
                 self.assertEqual(select_cover(news).role, "person")
-                other, _ = sample(Channel.running)
+                other, _ = sample(Channel.market)
                 self.assertIsNone(select_cover(other))
                 unapproved = {**person, "asset": {**asset, "additional_rights_cleared": False}}
                 manifest.write_text(json.dumps([article, unapproved]), encoding="utf-8")

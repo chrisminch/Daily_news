@@ -36,6 +36,9 @@ button{margin:6px}li{margin:8px}
 <label>테마 <select name="theme">{% for key in themes %}<option {% if key == channel %}selected{% endif %}>{{key}}</option>{% endfor %}</select></label>
 <label>길이 <select name="duration">{% for seconds in durations %}<option value="{{seconds}}" {% if seconds == default_duration %}selected{% endif %}>{{seconds}}초</option>{% endfor %}</select></label>
 <label>음원 <select name="music"><option value="original">채널별 BGM</option><option value="silent">무음</option></select></label>
+{% if channel == 'market' %}<label>경제 브리핑 <select name="edition">
+<option value="">자동</option><option value="morning">07:30 오전</option><option value="close">17:00 마감</option>
+</select></label>{% endif %}
 <button name="intent" value="sample">샘플 영상 생성</button><button name="intent" value="live">즉시 수집</button>
 </form></section>
 <section><details {% if cover_message %}open{% endif %}><summary>첫 장면 사진 등록</summary>
@@ -68,7 +71,8 @@ photo.addEventListener("change", () => {
 {% if row.status in ['ready','approved','rejected'] %}
 <p><a href="/bundle/{{row.id}}/thumbnail.png">카드 미리보기</a>
 <a href="/bundle/{{row.id}}/video.mp4?download=1">MP4 다운로드</a>
-<a href="/bundle/{{row.id}}/caption.txt">게시글 보기 및 복사</a></p>
+<a href="/bundle/{{row.id}}/caption.txt">게시글 보기 및 복사</a>
+{% if row.id in market_blogs %}<a href="/bundle/{{row.id}}/blog.md">블로그 초안</a>{% endif %}</p>
 <video controls preload="none" src="/bundle/{{row.id}}/video.mp4"></video>
 <form method="post"><input type="hidden" name="channel" value="{{channel}}">
 <input type="hidden" name="id" value="{{row.id}}">
@@ -102,7 +106,9 @@ def dashboard():
                 duration = request.form.get("duration", DEFAULT_DURATION, type=int)
                 if duration not in SCENE_BOUNDS:
                     abort(400)
-                run_live(channel, duration)
+                if request.form.get("edition") not in (None, "", "morning", "close"):
+                    abort(400)
+                run_live(channel, duration, request.form.get("edition") or None)
             elif intent in ("approved", "rejected"):
                 with db:
                     db.execute("UPDATE runs SET status=? WHERE id=? AND channel=? "
@@ -123,7 +129,9 @@ def dashboard():
             return redirect(f"/?channel={channel}", code=303)
         rows = db.execute("SELECT * FROM runs WHERE channel=? ORDER BY started DESC LIMIT 20", (channel,)).fetchall()
         costs = db.execute("SELECT * FROM usage ORDER BY id DESC LIMIT 10").fetchall()
-    return render_template_string(PAGE, channel=channel, durations=SCENE_BOUNDS, default_duration=DEFAULT_DURATION,
+    base = Path(os.getenv("STUDIO_OUTPUT", "output"))
+    market_blogs = {row["id"] for row in rows if (base / row["id"] / "blog.md").is_file()}
+    return render_template_string(PAGE, market_blogs=market_blogs, channel=channel, durations=SCENE_BOUNDS, default_duration=DEFAULT_DURATION,
                                   labels=LABELS, story=story, themes=THEMES,
                                   rows=rows, costs=costs, article_url=str(news.url), checks=CHECKS,
                                   licenses=("official-permission", "CC BY", "CC0", "Public Domain"),
@@ -165,7 +173,7 @@ def artifact(key, filename):
     import re
     if not re.fullmatch("[a-f0-9]{24}", key) or filename not in {
         "video.mp4", "thumbnail.png", "caption.txt", "scene_01.png", "scene_02.png",
-        "scene_03.png", "subtitles.srt", "sources.json", "licenses.json", "report.md",
+        "scene_03.png", "subtitles.srt", "sources.json", "licenses.json", "report.md", "blog.md",
     }:
         abort(404)
     return send_from_directory(Path(os.getenv("STUDIO_OUTPUT", "output")).resolve() / key,

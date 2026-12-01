@@ -7,3 +7,5 @@ python-dotenv>=1,<2
 openai>=1.70,<3
 pytest>=8,<10
 tzdata>=2025.2
+beautifulsoup4>=4.13,<5
+pypdf>=6,<7

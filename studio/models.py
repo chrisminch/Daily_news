@@ -10,12 +10,16 @@ Line = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 class Channel(StrEnum):
     ai = "ai"
     market = "market"
-    running = "running"
-    camping = "camping"
-    travel = "travel"
+LABELS = {Channel.ai: "AI 기술", Channel.market: "경제 시황"}
 
 
-LABELS = dict(zip(Channel, ("AI 기술", "경제 시황", "러닝 특가", "캠핑 특가", "여행 특가")))
+class Reference(BaseModel):
+    publisher: str
+    url: HttpUrl
+    published: AwareDatetime
+    kind: Literal["media", "research", "official", "market_data"]
+    rights: str = ""
+    terms_url: HttpUrl | None = None
 
 
 class News(BaseModel):
@@ -29,6 +33,9 @@ class News(BaseModel):
     license: str
     sample: bool = False
     chart: list[float] = Field(default_factory=list)
+    chart_labels: list[str] = Field(default_factory=list)
+    references: list[Reference] = Field(default_factory=list)
+    edition: Literal["morning", "close"] | None = None
 
 
 class Story(BaseModel):
@@ -40,6 +47,7 @@ class Story(BaseModel):
     importance: int = Field(ge=1, le=10)
     confidence: int = Field(ge=1, le=10)
     usefulness: int = Field(ge=1, le=10)
+    outlook: str = ""
 
 
 class MediaAsset(BaseModel):
