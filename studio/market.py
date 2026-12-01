@@ -256,7 +256,7 @@ def market_brief(now=None, edition=None, analyze_outlook=None):
     prev_day, prev = points[-2]
     change = latest - prev
     direction = "상승" if change > 0 else "하락" if change < 0 else "보합"
-    title = f"미 연준 고시 원·달러 {latest:,.2f}원"
+    title = f"원·달러 {latest:,.2f}원"
     detail = f"{latest_day:%m/%d} 뉴욕 정오 기준\n직전 관측일 대비 " + (
         "보합" if not change else f"{abs(change):,.2f}원 {direction}")
     action = f"{published:%m/%d} 미국 발표\n연준 H.10 주간 공개 자료"

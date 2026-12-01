@@ -57,8 +57,8 @@ def render_cards(news, story, destination, theme=None, cover=None):
         text_block(draw, label, 305, 800, 110, 44, accent)
         if index == 1 and cover:
             photo = ImageOps.fit(cover.image, (1080, 950), Image.Resampling.LANCZOS)
-            image.paste(photo, (0, 350), photo)
-            tint = Image.new("RGB", (1080, 425), background)
+            image.paste(photo, (0, 400), photo)
+            tint = Image.new("RGB", (1080, 475), background)
             mask = Image.linear_gradient("L").resize(tint.size)
             image.paste(tint, (0, 875), mask)
             text_block(draw, message, 1120, 780, 285, 76, foreground)
