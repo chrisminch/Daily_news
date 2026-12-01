@@ -26,11 +26,11 @@ def test_morning_uses_release_and_observation_dates(monkeypatch):
     assert "13.98원 하락" in story.detail
     assert "뉴욕 정오" in story.detail
     assert "20261130" in str(news.url)
-    assert len(story.cards) == 5 and story.cards[0].show_chart
-    assert "-13.98원  (-1.04%)" in story.cards[1].body
-    assert "1,332,740원" in story.cards[2].body
+    assert len(story.cards) == 8 and story.cards[0].show_chart
+    assert "-13.98원 (-1.04%)" in story.cards[1].body
+    assert "1,332,740원" in story.cards[4].body
     assert "11/26" in story.cards[3].body
-    assert "12/01 06:15" in story.cards[4].body
+    assert "12/01 06:15" in story.cards[7].body
     assert errors == ["한국경제: 403"]
     assert market.market_brief(as_of.replace(day=2), "morning")[0] is None
 

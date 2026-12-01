@@ -54,7 +54,7 @@ class Story(BaseModel):
     confidence: int = Field(ge=1, le=10)
     usefulness: int = Field(ge=1, le=10)
     outlook: str = ""
-    cards: list[NewsCard] = Field(default_factory=list, max_length=5)
+    cards: list[NewsCard] = Field(default_factory=list, max_length=8)
 
 
 class MediaAsset(BaseModel):

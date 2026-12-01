@@ -102,11 +102,14 @@ def render_cards(news, story, destination, theme=None, cover=None, *, expanded=F
         image.save(destination / f"scene_{index:02}.png")
 
 
-def timestamp(seconds):
-    return f"00:00:{seconds:02},000"
+def timestamp(frame):
+    seconds, milliseconds = divmod(round(frame * 1000 / FPS), 1000)
+    return f"00:00:{seconds:02},{milliseconds:03}"
 
 
+FPS = 30
 DEFAULT_DURATION = 25
+BRIEFING_CARD_FRAMES = 84  # 2.8 seconds at 30 fps
 SCENE_BOUNDS = {
     10: (0, 3, 7, 10),
     15: (0, 5, 10, 15),
@@ -122,12 +125,16 @@ def build(news: News, story: Story, destination: Path, duration=DEFAULT_DURATION
         raise ValueError("지원하지 않는 길이 또는 음원입니다.")
     expanded = bool(story.cards) and duration >= 25
     if expanded:
-        interval = duration // (len(story.cards) + 1)
-        bounds = (*range(0, interval * (len(story.cards) + 1), interval), duration)
+        scene_count = len(story.cards) + 1
+        if duration == DEFAULT_DURATION and scene_count == 9:
+            bounds = tuple(i * BRIEFING_CARD_FRAMES for i in range(scene_count + 1))
+        else:
+            bounds = tuple(round(i * duration * FPS / scene_count) for i in range(scene_count + 1))
         lines = [story.title, *(f"{card.headline}\n{card.body}" for card in story.cards)]
     else:
-        bounds = SCENE_BOUNDS[duration]
+        bounds = tuple(int(seconds * FPS) for seconds in SCENE_BOUNDS[duration])
         lines = [story.title, story.detail, story.action]
+    clip_seconds = bounds[-1] / FPS
     if cover is _AUTO_COVER:
         cover = select_cover(news)
     render_cards(news, story, destination, theme, cover, expanded=expanded)
@@ -140,27 +147,29 @@ def build(news: News, story: Story, destination: Path, duration=DEFAULT_DURATION
     if track:
         path, rights = track
         with wave.open(str(path), "rb") as src:
-            count = duration * src.getframerate()
-            if src.getnframes() < count:
+            rate = src.getframerate()
+            if src.getnframes() < round(min(duration, clip_seconds) * rate):
                 raise ValueError("외부 음원의 길이가 영상보다 짧습니다.")
+            count = min(round(clip_seconds * rate), src.getnframes())
+            track_seconds = count / rate
             with wave.open(str(audio), "wb") as dest:
                 dest.setparams(src.getparams())
                 dest.writeframes(src.readframes(count))
         music_credit = rights["credit"] + " · " + rights["license_url"]
     else:
-        synthesize(audio, duration, news.channel, music == "silent")
+        synthesize(audio, clip_seconds, news.channel, music == "silent")
         music_credit = "무음" if music == "silent" else "자체 제작 · " + CUES[news.channel][0]
         rights = {"credit": music_credit}
     args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-filter_complex_threads", "1"]
     filters = []
     for i in range(len(lines)):
-        frames = (bounds[i+1] - bounds[i]) * 30
+        frames = bounds[i+1] - bounds[i]
         args += ["-i", str(destination / f"scene_{i+1:02}.png")]
         motion = ("z='1.0+on*0.00017':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2'",
                   "z=1.035:x='(iw-iw/zoom)*on/" + str(frames) + "':y='(ih-ih/zoom)/2'",
                   "z=1:x=0:y=0")[min(i, 2)]
         fade = "" if expanded else f",fade=in:s=0:n=7,fade=out:s={frames-7}:n=7"
-        filters.append(f"[{i}:v]zoompan={motion}:d={frames}:s=1080x1920:fps=30,"
+        filters.append(f"[{i}:v]zoompan={motion}:d={frames}:s=1080x1920:fps={FPS},"
                        f"format=yuv420p,setsar=1{fade}[v{i}]")
     inputs = "".join(f"[v{i}]" for i in range(len(lines)))
     filters.append(f"{inputs}concat=n={len(lines)}:v=1:a=0[v]")
@@ -168,7 +177,12 @@ def build(news: News, story: Story, destination: Path, duration=DEFAULT_DURATION
              "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "20",
              "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", str(destination / "video.mp4")]
     if track:
-        args[-1:-1] = ["-af", f"highpass=f=90,loudnorm=I=-22:TP=-2:LRA=9,afade=t=out:st={duration-.5}:d=0.5", "-ar", "48000"]
+        audio_filter = (
+            "highpass=f=90,loudnorm=I=-22:TP=-2:LRA=9,"
+            f"afade=t=out:st={track_seconds - .5:.3f}:d=0.5,"
+            f"apad=whole_dur={clip_seconds:.3f}"
+        )
+        args[-1:-1] = ["-af", audio_filter, "-ar", "48000"]
     try:
         subprocess.run(args, check=True, capture_output=True, text=True, timeout=240)
     finally:
@@ -204,5 +218,5 @@ def build(news: News, story: Story, destination: Path, duration=DEFAULT_DURATION
                     "external_media": [cover.asset.model_dump(mode="json")] if cover else []},
                    ensure_ascii=False, indent=2), encoding="utf-8")
     (destination / "report.md").write_text(
-        f"# {story.title}\n\n- 채널: {LABELS[news.channel]}\n- 재생 시간: {duration}초\n"
+        f"# {story.title}\n\n- 채널: {LABELS[news.channel]}\n- 재생 시간: {clip_seconds:g}초\n"
         f"- 샘플: {news.sample}\n- 출처: {news.url}\n", encoding="utf-8")

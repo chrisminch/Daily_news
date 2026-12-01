@@ -18,7 +18,7 @@ CUES = {
 
 def synthesize(path, seconds, channel, silent):
     name, bpm, chords = CUES[channel]
-    mix = array("f", [0]) * (RATE * seconds)
+    mix = array("f", [0]) * round(RATE * seconds)
     beat = 60 / bpm
     rng = random.Random(73)
 
