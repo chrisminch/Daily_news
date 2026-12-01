@@ -25,6 +25,7 @@ class CoverApproval(BaseModel):
 
 class CoverEntry(CoverApproval):
     file: str = Field(min_length=1)
+    scene: int = Field(1, ge=1, le=9)
 
 
 @dataclass(frozen=True)
@@ -106,10 +107,24 @@ def select_cover(news: News) -> Cover | None:
                 except (ValueError, OSError, Image.DecompressionBombError):
                     logging.warning("등록한 사진의 검증에 실패했습니다.")
         for entry, directory in entries:
-            if entry.role != role:
+            if entry.scene != 1 or entry.role != role:
                 continue
             try:
                 return load_cover(entry, directory)
             except (OSError, ValueError, Image.DecompressionBombError) as error:
                 logging.warning("승인 커버를 건너뜁니다 (%s).", type(error).__name__)
     return None
+
+
+def select_scene_photos(news: News, scenes: set[int]) -> dict[int, Cover]:
+    if not scenes:
+        return {}
+    photos = {}
+    for entry, directory in manifest_entries(news):
+        if entry.scene not in scenes or entry.scene in photos:
+            continue
+        try:
+            photos[entry.scene] = load_cover(entry, directory)
+        except (OSError, ValueError, Image.DecompressionBombError) as error:
+            logging.warning("본문 사진을 건너뜁니다 (%s).", type(error).__name__)
+    return photos

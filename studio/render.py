@@ -8,7 +8,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 from zoneinfo import ZoneInfo
 
-from .covers import select_cover
+from .covers import select_cover, select_scene_photos
 from .music import CUES, approved_track, synthesize
 from .models import LABELS, News, Story
 
@@ -47,9 +47,10 @@ def text_block(draw, message, y, width, height, size, color):
     raise ValueError("카드 문구를 줄여 주세요.")
 
 
-def render_cards(news, story, destination, theme=None, cover=None, *, expanded=False):
+def render_cards(news, story, destination, theme=None, cover=None, *, expanded=False, photos=None):
     background, accent, foreground = THEMES[theme or news.channel]
     cards = story.cards if expanded else []
+    photos = photos or {}
     messages = [story.title, *(card.headline for card in cards)] if cards else [
         story.title, story.detail, story.action]
     for index, message in enumerate(messages, 1):
@@ -60,13 +61,25 @@ def render_cards(news, story, destination, theme=None, cover=None, *, expanded=F
         draw.rounded_rectangle((96, 260, 244, 273), radius=6, fill=accent)
         label = LABELS[news.channel] + (" · 샘플" if news.sample else "")
         text_block(draw, label, 305, 800, 110, 44, accent)
-        if index == 1 and cover:
-            photo = ImageOps.fit(cover.image, (1080, 950), Image.Resampling.LANCZOS)
+        selected_photo = cover if index == 1 else photos.get(index)
+        if selected_photo:
+            photo = ImageOps.fit(selected_photo.image, (1080, 950), Image.Resampling.LANCZOS)
             image.paste(photo, (0, 400), photo)
             tint = Image.new("RGB", (1080, 475), background)
             mask = Image.linear_gradient("L").resize(tint.size)
+            if index > 1:
+                mask = mask.point([round(255 * (level / 255) ** 0.55) for level in range(256)])
             image.paste(tint, (0, 875), mask)
-            text_block(draw, message, 1120, 780, 285, 76, foreground)
+            if card:
+                text_block(draw, message, 1000, 810, 125, 52, accent)
+                lead, _, supporting = card.body.partition("\n")
+                text_block(draw, lead, 1125, 800, 150, 69, foreground)
+                text_block(draw, supporting, 1325, 800, 113, 43, foreground)
+            else:
+                text_block(draw, message, 1120, 780, 285, 76, foreground)
+            if index > 1:
+                draw.rounded_rectangle((80, 420, 245, 477), radius=8, fill=background)
+                text_block(draw, "자료 사진", 422, 800, 55, 30, foreground)
         elif card:
             text_block(draw, message, 485, 810, 195, 70, accent)
             if chart:
@@ -119,8 +132,16 @@ SCENE_BOUNDS = {
 _AUTO_COVER = object()
 
 
+def select_body_photos(news, story, duration):
+    if story.cards and duration >= 25:
+        scenes = {index for index, card in enumerate(story.cards, 2) if not card.show_chart}
+    else:
+        scenes = {3} if news.chart else {2, 3}
+    return select_scene_photos(news, scenes)
+
+
 def build(news: News, story: Story, destination: Path, duration=DEFAULT_DURATION, theme=None, music="original",
-          cover=_AUTO_COVER):
+          cover=_AUTO_COVER, *, photos=None):
     if duration not in SCENE_BOUNDS or music not in ("original", "silent"):
         raise ValueError("지원하지 않는 길이 또는 음원입니다.")
     expanded = bool(story.cards) and duration >= 25
@@ -137,7 +158,10 @@ def build(news: News, story: Story, destination: Path, duration=DEFAULT_DURATION
     clip_seconds = bounds[-1] / FPS
     if cover is _AUTO_COVER:
         cover = select_cover(news)
-    render_cards(news, story, destination, theme, cover, expanded=expanded)
+    if photos is None:
+        photos = select_body_photos(news, story, duration)
+    render_cards(news, story, destination, theme, cover, expanded=expanded, photos=photos)
+    media = {1: cover, **photos} if cover else photos
     shutil.copyfile(destination / "scene_01.png", destination / "thumbnail.png")
     (destination / "subtitles.srt").write_text(
         "\n".join(f"{i+1}\n{timestamp(bounds[i])} --> {timestamp(bounds[i+1])}\n{line}\n"
@@ -188,10 +212,10 @@ def build(news: News, story: Story, destination: Path, duration=DEFAULT_DURATION
     finally:
         audio.unlink(missing_ok=True)
     credit = "Pillow 자체 제작 카드 · " + music_credit
-    if cover:
-        asset = cover.asset
-        credit += (f"\n사진: {asset.rights_holder} · {asset.source_url} "
-                   f"({asset.license} · {asset.license_url}, 크기 조정, 자르기 및 카드에 배치)")
+    for scene, photo in sorted(media.items()):
+        asset = photo.asset
+        credit += (f"\n사진 {scene:02d} · {asset.rights_holder} · {asset.source_url} "
+                   f"({asset.license_url}, 비율 유지 크롭 및 카드에 배치)")
     (destination / "caption.txt").write_text(
         f"{story.title}\n\n{story.description}\n\n{' '.join(story.hashtags)}\n\n"
         f"출처: {news.publisher} {news.url}\n크레딧: {credit}\n", encoding="utf-8")
@@ -214,8 +238,11 @@ def build(news: News, story: Story, destination: Path, duration=DEFAULT_DURATION
     (destination / "sources.json").write_text(
         json.dumps([news.model_dump(mode="json")], ensure_ascii=False, indent=2), encoding="utf-8")
     (destination / "licenses.json").write_text(
-        json.dumps({"visuals": "cover_photo" if cover else "original", "audio": "licensed" if track else music, "audio_details": rights,
-                    "external_media": [cover.asset.model_dump(mode="json")] if cover else []},
+        json.dumps({"visuals": "cover_photo" if cover else ("scene_photos" if photos else "original"), "audio": "licensed" if track else music, "audio_details": rights,
+                    "external_media": [
+                        {"scene": scene, **photo.asset.model_dump(mode="json")}
+                        for scene, photo in sorted(media.items())
+                    ]},
                    ensure_ascii=False, indent=2), encoding="utf-8")
     (destination / "report.md").write_text(
         f"# {story.title}\n\n- 채널: {LABELS[news.channel]}\n- 재생 시간: {clip_seconds:g}초\n"

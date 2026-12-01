@@ -34,7 +34,7 @@ def test_source_failure_is_not_empty(monkeypatch):
 def test_duplicate_and_privacy(tmp_path, monkeypatch):
     monkeypatch.setenv("STUDIO_DB", str(tmp_path / "db.sqlite"))
     monkeypatch.setenv("STUDIO_OUTPUT", str(tmp_path / "output"))
-    monkeypatch.setattr(state, "build", lambda *args: None)
+    monkeypatch.setattr(state, "build", lambda *args, **kwargs: None)
     news, story = sample(Channel.ai)
     key, status = state.produce(news, story)
     assert status == "ready"

@@ -68,8 +68,8 @@ class CoverTests(unittest.TestCase):
                 "sha256": hashlib.sha256(photo.read_bytes()).hexdigest(),
             }
             manifest = directory / "covers.json"
-            manifest.write_text(json.dumps([{"article_url": str(news.url), "role": "person",
-                                             "file": photo.name, "asset": asset}]), encoding="utf-8")
+            entry = {"article_url": str(news.url), "role": "person", "file": photo.name, "asset": asset}
+            manifest.write_text(json.dumps([entry, {**entry, "scene": 3}]), encoding="utf-8")
             with patch.dict(os.environ, {"STUDIO_COVERS": str(manifest)}):
                 build(news, story, directory)
             with Image.open(directory / "thumbnail.png") as image:
@@ -78,7 +78,10 @@ class CoverTests(unittest.TestCase):
                              (directory / "scene_01.png").read_bytes())
             self.assertIn("Test Photographer", (directory / "caption.txt").read_text(encoding="utf-8"))
             licenses = json.loads((directory / "licenses.json").read_text(encoding="utf-8"))
-            self.assertTrue(licenses["external_media"][0]["edited"])
+            self.assertEqual([item["scene"] for item in licenses["external_media"]], [1, 3])
+            self.assertTrue(all(item["edited"] for item in licenses["external_media"]))
+            with Image.open(directory / "scene_03.png") as image:
+                self.assertEqual(image.getpixel((480, 750)), (226, 22, 48))
             frame = subprocess.run(["ffmpeg", "-v", "error", "-ss", "1", "-i", str(directory / "video.mp4"),
                                     "-vf", "crop=2:2:480:750", "-frames:v", "1",
                                     "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],

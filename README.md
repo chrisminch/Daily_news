@@ -70,7 +70,9 @@ GitHub Actions는 한국시간 AI 07:00, 경제 07:30 및 17:00에 예약 실행
 
 `STUDIO_COVERS`에 편집자가 검토한 JSON 목록 경로를 지정합니다. 항목에는 기사 URL인
 `article_url`, 사진 유형인 `role` (`person` 또는 `article`), 같은 폴더에 둔 이미지
-파일명인 `file`, `studio.models.MediaAsset` 형식의 `asset`이 들어갑니다.
+파일명인 `file`, `studio.models.MediaAsset` 형식의 `asset`이 들어갑니다. `scene`을
+생략하면 표지에 적용됩니다. 본문 사진에는 `scene`에 2~9 중 해당 장면 번호를 적으세요.
+차트 장면은 전용 차트 레이아웃을 사용합니다.
 
 - 기사 URL이 정확히 일치하는 사진만 선택합니다. 해당 기사에 실제로 등장하는 인물 사진을
   `person`으로 등록하면 기사 대표 사진보다 먼저 검토합니다. 인물이 기사와 관련되는지는

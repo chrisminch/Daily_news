@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 from .covers import select_cover
 from .music import approved_track
-from .render import DEFAULT_DURATION, build
+from .render import DEFAULT_DURATION, build, select_body_photos
 
 
 def connect():
@@ -56,6 +56,7 @@ def produce(news, story, duration=DEFAULT_DURATION, theme=None, music="original"
     base.mkdir(parents=True, exist_ok=True)
     identity = str(news.url)
     cover = select_cover(news)
+    photos = None
     if news.edition:
         identity += f"|{news.edition}|{news.published.date()}"
     if news.sample:
@@ -65,6 +66,9 @@ def produce(news, story, duration=DEFAULT_DURATION, theme=None, music="original"
             identity += str(track[1]) if track else "channel-score-v1"
         if cover:
             identity += cover.asset.model_dump_json()
+        photos = select_body_photos(news, story, duration)
+        for scene, photo in sorted(photos.items()):
+            identity += f"|{scene}|{photo.asset.model_dump_json()}"
     key = hashlib.sha256(identity.encode()).hexdigest()[:24]
     destination = base / key
     with closing(connect()) as db:
@@ -81,7 +85,7 @@ def produce(news, story, duration=DEFAULT_DURATION, theme=None, music="original"
             with TemporaryDirectory(dir=base) as tmp:
                 stage = Path(tmp) / "bundle"
                 stage.mkdir()
-                build(news, story, stage, duration, theme, music, cover)
+                build(news, story, stage, duration, theme, music, cover, photos=photos)
                 if destination.exists():
                     shutil.rmtree(destination)
                 stage.replace(destination)
