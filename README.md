@@ -25,6 +25,18 @@ python -m pytest -q
 - `studio.licenses`는 사람이 확인한 미디어 권리 기록을 검증합니다. 승인된 사진과 WAV를 영상에 넣을 수 있습니다. 기본 그래픽과 음원은 프로그램에서 생성합니다.
 - `studio.state`는 SQLite에 실행, 사용량, 승인 및 중복 기록을 저장합니다. 현재 제작물에는 게시글, 출처 및 라이선스 JSON, PNG 카드와 썸네일, SRT, 보고서, MP4가 포함됩니다.
 
+## 웹 검색 브리핑
+
+```sh
+python -m studio.cli web-brief --channel market --edition morning
+```
+
+GitHub Actions 수동 실행에서도 `web-brief`를 선택할 수 있습니다. OpenAI Responses API에
+실시간 웹 검색을 지정하며, 완료된 검색 호출과 원문 인용이 있는 경우에만
+`output/web-brief/`에 브리핑을 저장합니다. `OPENAI_API_KEY`에 검색 가능 모델의 API 키를
+설정하세요. `OPENAI_WEB_MODEL`로 모델을 지정할 수 있습니다. 검색 상태와 실패 단계는
+진단 아티팩트에 기록됩니다.
+
 ## 수집 진단
 
 ```sh

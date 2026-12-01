@@ -7,7 +7,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [sample, live, diagnose]
+        options: [sample, live, diagnose, web-brief]
         default: sample
       channel:
         type: choice
@@ -41,7 +41,7 @@ jobs:
           path: output/samples/
           if-no-files-found: error
   live:
-    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'live' || inputs.mode == 'diagnose')
+    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'live' || inputs.mode == 'diagnose' || inputs.mode == 'web-brief')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -70,6 +70,7 @@ jobs:
       - name: Collect and build
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_WEB_MODEL: ${{ vars.OPENAI_WEB_MODEL }}
           OPENAI_INPUT_PER_MILLION: ${{ vars.OPENAI_INPUT_PER_MILLION }}
           OPENAI_OUTPUT_PER_MILLION: ${{ vars.OPENAI_OUTPUT_PER_MILLION }}
           OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}

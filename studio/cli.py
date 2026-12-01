@@ -75,7 +75,7 @@ def run_live(channel, duration=DEFAULT_DURATION, edition=None, *, diagnose=False
 def main():
     load_dotenv()
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("sample", "live", "diagnose", "serve"))
+    parser.add_argument("mode", choices=("sample", "live", "diagnose", "web-brief", "serve"))
     parser.add_argument("--channel", choices=["all", *Channel], default="all")
     parser.add_argument("--duration", type=int, choices=tuple(SCENE_BOUNDS), default=DEFAULT_DURATION)
     parser.add_argument("--edition", choices=("morning", "close"))
@@ -89,6 +89,9 @@ def main():
     for channel in channels:
         if args.mode == "sample":
             print(channel, *produce(*sample(channel), args.duration))
+        elif args.mode == "web-brief":
+            from .web_brief import run_web_brief
+            failed |= run_web_brief(channel, args.edition) != "brief_ready"
         else:
             status = run_live(channel, args.duration, args.edition, diagnose=args.mode == "diagnose")
             print(channel, status)
