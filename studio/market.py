@@ -219,8 +219,8 @@ def exchange_rate_cards(published, points):
         NewsCard(headline="1,000달러를 환산하면", body=f"{previous_day:%m/%d}  {previous * 1000:,.0f}원\n"
                  f"{latest_day:%m/%d}  {latest * 1000:,.0f}원\n관측 환율 적용 · 수수료 제외"),
         observation,
-        NewsCard(headline="관측일과 발표일", body=f"마지막 관측  {latest_day:%m/%d} 뉴욕 정오\n"
-                 f"주간 발표  {local_release:%m/%d %H:%M} 한국시간"),
+        NewsCard(headline="관측일과 발표일", body=f"{latest_day:%m/%d} 뉴욕 정오 관측\n"
+                 f"{local_release:%m/%d %H:%M} 한국시간 발표"),
     ]
 
 
