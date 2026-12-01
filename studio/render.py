@@ -219,7 +219,7 @@ def build(news: News, story: Story, destination: Path, duration=DEFAULT_DURATION
     (destination / "caption.txt").write_text(
         f"{story.title}\n\n{story.description}\n\n{' '.join(story.hashtags)}\n\n"
         f"출처: {news.publisher} {news.url}\n크레딧: {credit}\n", encoding="utf-8")
-    if news.edition:
+    if not news.sample:
         groups = (
             ("언론 보도", "media"),
             ("공식 자료·기업 공시", "official"),
@@ -232,8 +232,9 @@ def build(news: News, story: Story, destination: Path, duration=DEFAULT_DURATION
             if rows:
                 links += f"\n## {heading}\n\n" + "\n".join(rows) + "\n"
         block = f"\n## 전망\n\n{story.outlook}\n" if story.outlook else ""
+        heading = "확인된 수치" if news.edition else "브리핑"
         (destination / "blog.md").write_text(
-            f"# {story.title}\n\n## 확인된 수치\n\n{story.description}\n"
+            f"# {story.title}\n\n## {heading}\n\n{story.description}\n"
             f"{block}\n## 데이터 출처\n\n[{news.publisher}]({news.url})\n{links}", encoding="utf-8")
     (destination / "sources.json").write_text(
         json.dumps([news.model_dump(mode="json")], ensure_ascii=False, indent=2), encoding="utf-8")

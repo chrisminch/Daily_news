@@ -4,11 +4,12 @@ from contextlib import closing
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import httpx
 from dotenv import load_dotenv
 
 from .collect import SourceUnavailable, collect
 from .diagnostics import error_fields, record, run_log
-from .llm import OpenAIProvider
+from .llm import OllamaProvider, SourceProvider, select_provider
 from .models import Channel
 from .market import market_brief
 from .render import DEFAULT_DURATION, SCENE_BOUNDS
@@ -24,8 +25,8 @@ def run_live(channel, duration=DEFAULT_DURATION, edition=None, *, diagnose=False
         stage = "collection"
         try:
             if channel == Channel.market:
-                analyze = (OpenAIProvider().analyze_outlook
-                           if not diagnose and os.getenv("OPENAI_API_KEY") else None)
+                provider = None if diagnose else select_provider()
+                analyze = getattr(provider, "analyze_outlook", None)
                 pair, errors = market_brief(edition=edition, analyze_outlook=analyze)
                 ranked = [pair] if pair else []
                 candidate_count = len(ranked)
@@ -37,9 +38,16 @@ def run_live(channel, duration=DEFAULT_DURATION, edition=None, *, diagnose=False
                     stage = "analysis"
                     keywords = ("python", "mcp", "agent", "coding", "automation")
                     items.sort(key=lambda item: -sum(word in (item.title + item.facts).lower() for word in keywords))
-                    provider = OpenAIProvider()
-                    record("analysis_start", candidates=min(len(items), 5))
-                    ranked = [(item, provider.analyze(item)) for item in items[:5]]
+                    provider = select_provider()
+                    record("analysis_start", candidates=min(len(items), 5),
+                           provider=type(provider).__name__)
+                    try:
+                        ranked = [(item, provider.analyze(item)) for item in items[:5]]
+                    except (ValueError, KeyError, httpx.HTTPError) as error:
+                        if not isinstance(provider, OllamaProvider) or os.getenv("STUDIO_ANALYSIS", "auto").lower() != "auto":
+                            raise
+                        record("analysis_fallback", provider="source", **error_fields(error))
+                        ranked = [(item, SourceProvider().analyze(item)) for item in items[:5]]
                     ranked = [(item, story) for item, story in ranked if story.confidence >= 7]
                     ranked.sort(key=lambda pair: -(pair[1].importance + pair[1].usefulness))
                     record("analysis_result", accepted=len(ranked))

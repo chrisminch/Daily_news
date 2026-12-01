@@ -25,6 +25,26 @@ python -m pytest -q
 - `studio.licenses`는 사람이 확인한 미디어 권리 기록을 검증합니다. 승인된 사진과 WAV를 영상에 넣을 수 있습니다. 기본 그래픽과 음원은 프로그램에서 생성합니다.
 - `studio.state`는 SQLite에 실행, 사용량, 승인 및 중복 기록을 저장합니다. 현재 제작물에는 게시글, 출처 및 라이선스 JSON, PNG 카드와 썸네일, SRT, 보고서, MP4가 포함됩니다.
 
+## API 키 없이 운영하기
+
+```sh
+python -m studio.cli live --channel ai
+python -m studio.cli live --channel market --edition morning
+```
+
+기본 실행은 공식 RSS와 공개 GitHub Releases를 수집하고, 원문 제목·출처·확인된 날짜로
+한국어 안내 문구를 구성합니다. 화면에 표시되는 원문 제목은 원래 언어를 사용합니다.
+경제는 확인된 공개 데이터를 직접 계산해 카드뉴스로 만듭니다. 새로 확인된 자료가 있으면
+블로그 초안, 카드 PNG, 자막, MP4를 `output/`에 저장합니다.
+
+- **로컬 Ollama**는 `127.0.0.1:11434`에서 실행하고, 설치한 모델 이름을 `OLLAMA_MODEL`에
+  넣습니다. `STUDIO_ANALYSIS=auto`는 설정된 Ollama로 한국어 요약을 만들고, 로컬 호출이나
+  응답 검증에 실패하면 원문 제목 기반으로 전환합니다. `ollama` 모드는 오류를 보고합니다.
+- **GitHub Actions**의 수동 `live` 실행은 `source`를 기본값으로 사용합니다.
+  `STUDIO_ANALYSIS=source`는 Ollama 없이도 실행되는 원문 기반 모드입니다.
+- **OpenAI 분석**은 `STUDIO_ANALYSIS=openai`와 `OPENAI_API_KEY`를 설정해 사용할 수
+  있습니다. 검색 전용 `web-brief`에도 키가 필요합니다.
+
 ## 웹 검색 브리핑
 
 ```sh
